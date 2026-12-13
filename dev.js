@@ -152,7 +152,9 @@ var DEV_MIGRATIONS=[
   {file:'64_fix_workflow_steps_policy_recursion.sql',order:17,title:'แก้ policy workflow_steps วนซ้ำ',desc:'หลังรัน 61 ทุกการแก้ workflow_steps จากหน้าเว็บล้มด้วย 42P17 infinite recursion (ยกเลิกเอกสาร, ส่งเอกสารที่ถูกตีกลับใหม่, ลบผู้ใช้, เครื่องมือซ่อมขั้นตอน) — ย้ายการเช็คผู้ลงนามไปไว้ในฟังก์ชัน wf_step_participant — ต้องรันหลัง 05 และ 61',
    probe:async function(){return _devRpcExists('wf_step_participant',{p_doc:_FAKE_DOC});}},
   {file:'65_allow_auth_user_unlink.sql',order:18,title:'ให้ลบบัญชีผู้ใช้ได้',desc:'trigger users_security_fields จาก 61 ขวาง FK ON DELETE SET NULL ตอนลบ auth.users → ลบผู้ใช้ไม่ได้ ("ไม่สามารถลบผู้ใช้ได้ — {}") — อนุญาตให้ระบบ Auth ปลด auth_uid ได้ โดยคอลัมน์อื่นห้ามเปลี่ยน — ต้องรันหลัง 61',
-   manual:true,desc2:'ตรวจด้วยการลบบัญชีทดสอบในหน้าจัดการผู้ใช้ — ถ้าลบสำเร็จถือว่าพร้อม (หรือดูผลลัพธ์ท้ายไฟล์ unlink_allowed = true)'}
+   manual:true,desc2:'ตรวจด้วยการลบบัญชีทดสอบในหน้าจัดการผู้ใช้ — ถ้าลบสำเร็จถือว่าพร้อม (หรือดูผลลัพธ์ท้ายไฟล์ unlink_allowed = true)'},
+  {file:'66_working_days_skip_holidays.sql',order:19,title:'วันทำการไม่นับวันหยุด',desc:'add_working_days() เดิมข้ามแค่เสาร์–อาทิตย์ (ตามเวลา UTC) — กำหนดลงนาม การเตือนเกินกำหนด และการอนุมัติอัตโนมัติจึงนับช่วงปิดทำการปีใหม่/สงกรานต์เป็นวันทำการ ตอนนี้ข้ามวันหยุดใน num_holidays (ตั้งค่าระบบ → วันที่ออกเลขหนังสือขาออก) ตามเวลาไทย — ต้อง deploy check-overdue ใหม่คู่กัน',
+   manual:true,desc2:'ดูผลลัพธ์ท้ายไฟล์: ถ้าใส่ 2026-12-31 เป็นวันหยุดแล้ว next_working_day ต้องไม่ใช่ 2026-12-31'}
 ];
 
 async function _devRunMigrationProbes(){
@@ -1572,7 +1574,7 @@ function _sbxPanel(){
     '<div class="card"><div class="card-head">'+
       '<div style="width:26px;height:26px;border-radius:7px;background:#FEF3C7;display:flex;align-items:center;justify-content:center;color:#D97706">'+svg('clock',13)+'</div>'+
       '<div><div class="card-head-title">เครื่องคิดวันทำการ (SLA)</div>'+
-      '<div style="font-size:10px;color:#a89e99;margin-top:1px">ทดสอบ addWorkingDays() — ตัวเดียวกับที่ใช้คำนวณเส้นตายตีกลับ/auto-approve (นับเฉพาะจันทร์–ศุกร์)</div></div>'+
+      '<div style="font-size:10px;color:#a89e99;margin-top:1px">ทดสอบ addWorkingDays() — ตัวเดียวกับที่ใช้คำนวณเส้นตายตีกลับ/auto-approve (จันทร์–ศุกร์ ไม่นับวันหยุดใน num_holidays)</div></div>'+
     '</div><div class="card-body">'+
       '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">'+
         '<div class="fg" style="margin:0"><label class="fl">นับจากวันที่</label>'+

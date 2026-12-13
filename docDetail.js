@@ -862,6 +862,94 @@ async function _reconcileDocState(docId){
   }catch(e){console.warn('reconcileDocState failed',e)}
 }
 
+/* ── ลายเซ็นผู้อนุมัติ: ประทับและอัปโหลด "ก่อน" บันทึกการอนุมัติ ──
+   เดิม doAct() เรียก workflow_action (อนุมัติ) ก่อน แล้วค่อยโหลด PDF/ประทับ/อัปโหลด (หลายวินาที)
+   และค่อยแจ้งคนถัดไปหลังสุด — ผู้อนุมัติที่ปิดแท็บหรือเน็ตหลุดในช่วงนั้น (พบบ่อยในเบราว์เซอร์ของ LINE)
+   ทำให้ขั้นตอนผ่านไปโดยไม่มีลายเซ็นในไฟล์ ไม่มีบันทึก "ฝังลายเซ็นไม่สำเร็จ" และคนถัดไปไม่ได้รับแจ้ง
+   ตอนนี้งานหนักทั้งหมดอยู่ใน _prepareApproveSig() ซึ่งอัปโหลดไปที่ path ใหม่ที่ยังไม่มีแถวไหนชี้
+     → อนุมัติสำเร็จ: _commitApproveSig() ชี้แถวไฟล์ไปที่ path ใหม่ (เขียน DB ครั้งเดียว — ช่วงเสี่ยงเหลือเสี้ยววินาที)
+     → อนุมัติไม่สำเร็จ: _abortApproveSig() ลบไฟล์ทิ้ง
+     → แท็บปิดก่อนอนุมัติ: ยังไม่มีอะไรถูกอนุมัติ ไฟล์ค้างถูกเก็บกวาดโดย _sweepStalePendingUploads() (workflow.js)
+       ซึ่งตรวจ document_files ก่อนลบเสมอ
+   กติกาเดิมทุกข้อยังอยู่: _signPdfWorkingCopy() เลือกไฟล์, path ใหม่ทุกครั้ง, cache:'reload', uploaded_at ต้องขยับ */
+async function _prepareApproveSig(docId,sigSrc,marks){
+  var allPdfs=await dg('document_files','?document_id=eq.'+safeId(docId)+'&file_type=like.application%2Fpdf');
+  var _sp=_signPdfWorkingCopy(Array.isArray(allPdfs)?allPdfs:[]);
+  if(!_sp||!_sp.working) return null; // ไม่มี PDF ให้เซ็น — เหมือนเดิม: อนุมัติได้โดยไม่ฝัง
+  var sourceFile=_sp.working, baseName=_sp.baseName, signedRow=_sp.signedRow;
+  if(!window.PDFLib) await loadSc('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js');
+  if(sourceFile.file_size&&sourceFile.file_size>20*1024*1024)
+    throw new Error('ไฟล์ PDF ขนาด '+Math.round(sourceFile.file_size/1024/1024)+'MB ใหญ่เกินไป กรุณาใช้ตัวแก้ไข PDF แนบลายเซ็นด้วยตนเอง');
+  // cache:'reload' — บังคับดึงไบต์ล่าสุดจาก Storage เสมอ กันเบราว์เซอร์คืนฉบับก่อนเซ็นจากแคช
+  // (ทำให้ลายเซ็นของคนก่อนหน้าถูกเขียนทับหาย) — ใช้คู่กับ path ที่ไม่ซ้ำเดิมใน _signedStablePath
+  var pdfResp=await fetch(await resolveFileUrl(sourceFile.file_path),{cache:'reload'});
+  if(!pdfResp.ok) throw new Error('โหลดไฟล์ PDF ต้นฉบับไม่สำเร็จ (HTTP '+pdfResp.status+')');
+  var pdfDoc=await PDFLib.PDFDocument.load(new Uint8Array(await pdfResp.arrayBuffer()),{ignoreEncryption:true});
+  // ห้ามเปลี่ยนกลับไปใช้ fetch(sigSrc) — sigSrc เป็น data: URL เสมอ และ CSP บล็อก (ดู imgSrcToBytes)
+  var imgBytes=await imgSrcToBytes(sigSrc);
+  var emb;
+  if(sigSrc.startsWith('data:image/jpeg')||sigSrc.startsWith('data:image/jpg')) emb=await pdfDoc.embedJpg(imgBytes);
+  else if(sigSrc.startsWith('data:image/png')) emb=await pdfDoc.embedPng(imgBytes);
+  else throw new Error('รองรับเฉพาะไฟล์ PNG หรือ JPEG สำหรับลายเซ็น กรุณาแปลงไฟล์ก่อน');
+  // guard ใน doAct() รับประกันว่ามีจุดวางแล้วอย่างน้อย 1 จุด — ไม่มี fallback มุมขวาล่างอีกต่อไป
+  var _pgN=pdfDoc.getPageCount();
+  for(var _mi=0;_mi<marks.length;_mi++){
+    var _mk=marks[_mi];
+    var _pg=pdfDoc.getPage(Math.min(Math.max((_mk?_mk.page:1),1),_pgN)-1);
+    var pw=_pg.getWidth(),ph=_pg.getHeight();
+    var _w=180,_h=60,_sx=pw-220,_sy=40;
+    if(_mk&&typeof _mk.xFrac==='number'){
+      _w=(_mk.wFrac||180/pw)*pw;
+      _h=_mk.hFrac!=null?_mk.hFrac*ph:_w/3;
+      _sx=_mk.xFrac*pw;
+      _sy=(1-_mk.yFrac)*ph-_h;
+    }
+    _sx=Math.max(0,Math.min(pw-_w,_sx));
+    _sy=Math.max(0,Math.min(ph-_h,_sy));
+    var _fit=fitImgInBox(emb.width,emb.height,_w,_h);
+    _pg.drawImage(emb,{x:_sx+_fit.ox,y:_sy+_fit.oy,width:_fit.dw,height:_fit.dh});
+  }
+  var newBytes=await pdfDoc.save();
+  /* เซ็นทับแถว [ลงนาม] เดิมเฉพาะเมื่อไฟล์ที่เซ็นคือแถวนั้นเอง — ถ้าไฟล์ใหม่สุดในกลุ่มเป็นฉบับแก้ไข
+     ที่อัปโหลดหลังจากนั้น (รอบแก้ไข: [แก้ไข] จากตัวแก้ไข PDF หรือ "อัปโหลดฉบับแก้ไข") ให้สร้างแถว
+     [ลงนาม] ใหม่แทน ฉบับลงนามก่อนถูกส่งคืนจะได้ยังอยู่ในประวัติไฟล์ ไม่ถูกลบทิ้ง */
+  var patchSigned=!!(signedRow&&sourceFile.id===signedRow.id);
+  var newVer=Math.max(signedRow?(signedRow.version||1):0,sourceFile.version||1)+1;
+  var stablePath=_signedStablePath(docId,baseName,newVer);
+  var newBlob=new Blob([newBytes],{type:'application/pdf'});
+  _notePendingUpload(stablePath); // จดไว้ก่อนอัปโหลด — แท็บปิดกลางทางก็ยังเก็บกวาดได้
+  await upFile(stablePath,newBlob);
+  return {stablePath:stablePath,size:newBlob.size,patchSigned:patchSigned,signedRow:signedRow,
+          baseName:baseName,newVer:newVer,oldPath:patchSigned?signedRow.file_path:null,markCount:marks.length};
+}
+/* ชี้แถวไฟล์ไปที่ฉบับที่ประทับแล้ว — เรียกหลังอนุมัติสำเร็จเท่านั้น
+   ข้อความ 'ฝังลายเซ็นในเอกสาร…' เป็นตัวระบุที่ระบบใช้ค้น ห้ามเปลี่ยนถ้อยคำ (ดู Key Constraints ใน CLAUDE.md) */
+async function _commitApproveSig(docId,pre){
+  _invalidateFileUrl(pre.oldPath); // ทิ้ง signed URL เดิมใน _furlCache กันหน้าอื่นในแท็บนี้เปิดฉบับก่อนเซ็น
+  if(pre.patchSigned){
+    // uploaded_at ต้องขยับทุกครั้งที่เซ็นทับ — คอลัมน์นี้ default now() ตอน insert เท่านั้น ไม่มี trigger
+    // ถ้าไม่เซ็ต แถวฉบับลงนามจะค้างเวลาของ "การเซ็นครั้งแรก" ตลอด แล้วไฟล์ที่อัปทีหลัง
+    // (เช่น [แก้ไข] จากตัวแก้ไข PDF) จะกลายเป็นฉบับใหม่สุดในกลุ่ม → ผู้เซ็นคนถัดไปเซ็นทับฉบับเปล่า
+    await dpa('document_files',pre.signedRow.id,{file_path:pre.stablePath,file_size:pre.size,uploaded_by:CU.id,version:pre.newVer,uploaded_at:new Date().toISOString()});
+  }else{
+    await dp('document_files',{document_id:docId,file_name:'[ลงนาม] '+pre.baseName,file_path:pre.stablePath,file_size:pre.size,file_type:'application/pdf',uploaded_by:CU.id,version:pre.newVer});
+  }
+  _forgetPendingUpload(pre.stablePath);
+  if(pre.patchSigned&&pre.oldPath&&pre.oldPath!==pre.stablePath) await _deleteStorage(pre.oldPath);
+  await dp('document_history',{document_id:docId,action:'ฝังลายเซ็นในเอกสาร'+(pre.markCount>1?' ('+pre.markCount+' จุด)':'')+(pre.patchSigned?' (ซ้อนทับฉบับเดิม)':pre.signedRow?' (ฉบับแก้ไข)':''),performed_by:CU.id});
+}
+/* อนุมัติไม่สำเร็จ — ทิ้งไฟล์ที่ประทับไว้ล่วงหน้า (ยังไม่มีแถวไหนชี้ถึง) */
+async function _abortApproveSig(pre){
+  if(!pre) return;
+  try{ await _deleteStorage(pre.stablePath); _forgetPendingUpload(pre.stablePath); }catch(e){}
+}
+/* กำลังบันทึกการอนุมัติ — เตือนก่อนปิดแท็บ/ออกจากหน้า (มือถือบางเบราว์เซอร์ไม่แสดง แต่เดสก์ท็อปแสดง) */
+var _actBusySince=0;
+window.addEventListener('beforeunload',function(e){
+  // จำกัด 2 นาที: ถ้า doAct() ล้มด้วย error ที่ไม่ได้ดัก _actBusy จะค้าง — ห้ามให้กลายเป็นหน้าต่างถามทุกครั้งที่รีเฟรช
+  if(_actBusy&&_actBusySince&&Date.now()-_actBusySince<120000){ e.preventDefault(); e.returnValue=''; return ''; }
+});
+
 async function doAct(action,docId){
   if(_actBusy)return;
   _actBusy=true;
@@ -897,7 +985,29 @@ async function doAct(action,docId){
       :'กรุณาคลิกบนเอกสารเพื่อวางตำแหน่งลายเซ็นก่อนยืนยัน','wa');
     _actBusy=false;return
   }
-  var mw=$e('mwrap'); if(mw) mw.innerHTML='<div class="mo"><div class="modal"><div class="modal-body text-center py-10"><div class="sp sp-dark w-8 h-8 border-[3px] mx-auto"></div><p class="mt-4 text-[#a89e99]">กำลังดำเนินการ...</p></div></div></div>';
+  var _spinHtml=function(t){return '<div class="mo"><div class="modal"><div class="modal-body text-center py-10"><div class="sp sp-dark w-8 h-8 border-[3px] mx-auto"></div><p class="mt-4 text-[#a89e99]">'+t+'</p><p class="mt-1 text-[12px] text-[#a89e99]">กรุณาอย่าปิดหน้านี้จนกว่าจะเสร็จ</p></div></div></div>'};
+  var mw=$e('mwrap'); if(mw) mw.innerHTML=_spinHtml('กำลังดำเนินการ...');
+  _actBusySince=Date.now();
+  /* ประทับลายเซ็นก่อนบันทึกการอนุมัติ (ดู _prepareApproveSig) — ถ้าประทับไม่ได้ ยังไม่มีอะไรถูกอนุมัติ
+     ให้ผู้ใช้เลือกเองว่าจะลองใหม่ หรืออนุมัติต่อโดยไม่มีลายเซ็นในไฟล์ (เดิมระบบอนุมัติต่อให้เงียบ ๆ เสมอ) */
+  var _sigFailMsg=null,_preSig=null;
+  if(sigSrc&&action==='approve'){
+    if(mw) mw.innerHTML=_spinHtml('กำลังประทับลายเซ็นลงเอกสาร...');
+    try{ _preSig=await _prepareApproveSig(docId,sigSrc,_actSigMarks.slice()); }
+    catch(sigErr){
+      console.warn('Signature embed failed:',sigErr&&sigErr.message);
+      _sigFailMsg=(sigErr&&sigErr.message)||'ไม่ทราบสาเหตุ';
+    }
+    if(_sigFailMsg){
+      var _go=await new Promise(function(res){
+        showConfirm('ประทับลายเซ็นลงไฟล์ไม่สำเร็จ',_sigFailMsg,function(){res(true)},{
+          detail:'ยังไม่ได้บันทึกการอนุมัติ — กด "ยกเลิก" แล้วลองใหม่อีกครั้ง หรืออนุมัติต่อโดยไม่มีลายเซ็นในไฟล์ (ต้องแนบไฟล์ที่ลงนามด้วยตนเองภายหลัง และระบบจะบันทึกไว้ในประวัติเอกสาร)',
+          confirmLabel:'อนุมัติโดยไม่ฝังลายเซ็น',confirmClass:'btn-soft',onCancel:function(){res(false)}});
+      });
+      if(!_go){_actBusy=false;return}
+      mw=$e('mwrap'); if(mw) mw.innerHTML=_spinHtml('กำลังดำเนินการ...');
+    }else if(mw) mw.innerHTML=_spinHtml('กำลังบันทึกการอนุมัติ...');
+  }
   var wf,cur,ns,nst;
   var usedRpc=false;
   // [atomic RPC] อนุมัติ/ตีกลับแบบ transaction เดียว — fallback เป็น write แยกถ้า SQL ยังไม่ deploy
@@ -912,6 +1022,7 @@ async function doAct(action,docId){
     }
   }catch(_rpcE){
     if(!rpcFnMissing(_rpcE)){
+      await _abortApproveSig(_preSig);
       await _reconcileDocState(docId);
       _actBusy=false;
       if(mw) mw.innerHTML='';
@@ -940,6 +1051,7 @@ async function doAct(action,docId){
       nst=action==='approve'?(allDone?(doc.doc_type==='outgoing'?'numbering':'completed'):'pending'):'rejected';
       await dpa('documents',docId,{status:nst,current_step:ns,updated_at:new Date().toISOString()});
     }catch(_te){
+      await _abortApproveSig(_preSig);
       await _reconcileDocState(docId);
       _actBusy=false;
       if(mw) mw.innerHTML='';
@@ -951,6 +1063,18 @@ async function doAct(action,docId){
   if(!usedRpc){
     var _histAct=action==='approve'?'อนุมัติ / ลงนาม':'ส่งคืนแก้ไขไปยังผู้จัดทำ';
     await dp('document_history',{document_id:docId,action:_histAct,performed_by:CU.id,note:note});
+  }
+  // อนุมัติแล้ว — ชี้แถวไฟล์ไปที่ฉบับที่ประทับไว้ทันที ก่อนงานอื่น (เขียน DB ครั้งเดียว)
+  if(_preSig){
+    try{ await _commitApproveSig(docId,_preSig); }
+    catch(_ce){
+      // ไฟล์ที่ประทับแล้วยังอยู่ใน Storage — จด path ไว้ในประวัติให้ผู้ดูแลแนบคืนได้ และไม่ให้ตัวเก็บกวาดลบทิ้ง
+      _forgetPendingUpload(_preSig.stablePath);
+      _sigFailMsg='บันทึกไฟล์ที่ลงนามไม่สำเร็จ ('+((_ce&&_ce.message)||'ไม่ทราบสาเหตุ')+') — ไฟล์อยู่ที่ '+_preSig.stablePath;
+    }
+  }
+  if(_sigFailMsg){
+    try{ await dp('document_history',{document_id:docId,action:'ฝังลายเซ็นไม่สำเร็จ',performed_by:CU.id,note:_sigFailMsg}); }catch(_he){}
   }
   if(action==='reject'){
     // แจ้งเตือน (เพื่อทราบเท่านั้น) ผู้ที่อนุมัติ/ลงนามไปแล้วก่อนหน้า step ที่ตีกลับ
@@ -997,88 +1121,6 @@ async function doAct(action,docId){
     if(_finalRecId){
       await dpa('documents',docId,{forwarded_to_id:_finalRecId,forwarded_at:new Date().toISOString()});
       await dp('document_history',{document_id:docId,action:'ส่งเอกสารคืนผู้รับเอกสาร',performed_by:CU.id,note:doc.final_recipient_note||'เอกสารเสร็จสิ้น ส่งคืนผู้รับผิดชอบ'})
-    }
-  }
-  // Embed signature — ซ้อนลายเซ็นทับ PDF เดิม (อัปเดตไฟล์เดิม ไม่สร้างสำเนาใหม่ทุกขั้นตอน)
-  var _sigFailMsg=null;
-  if(sigSrc&&action==='approve'){
-    try{
-      var allPdfs=await dg('document_files','?document_id=eq.'+safeId(docId)+'&file_type=like.application%2Fpdf');
-      var _sp=_signPdfWorkingCopy(allPdfs);
-      if(_sp&&_sp.working){
-        var sourceFile=_sp.working;
-        var baseName=_sp.baseName;
-        var signedRow=_sp.signedRow;
-        if(!window.PDFLib) await loadSc('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js');
-        if(sourceFile.file_size&&sourceFile.file_size>20*1024*1024)
-          throw new Error('ไฟล์ PDF ขนาด '+Math.round(sourceFile.file_size/1024/1024)+'MB ใหญ่เกินไป กรุณาใช้ตัวแก้ไข PDF แนบลายเซ็นด้วยตนเอง');
-        // cache:'reload' — บังคับดึงไบต์ล่าสุดจาก Storage เสมอ กันเบราว์เซอร์คืนฉบับก่อนเซ็นจากแคช
-        // (ทำให้ลายเซ็นของคนก่อนหน้าถูกเขียนทับหาย) — ใช้คู่กับ path ที่ไม่ซ้ำเดิมใน _signedStablePath
-        var pdfResp=await fetch(await resolveFileUrl(sourceFile.file_path),{cache:'reload'});
-        if(!pdfResp.ok) throw new Error('โหลดไฟล์ PDF ต้นฉบับไม่สำเร็จ (HTTP '+pdfResp.status+')');
-        if(pdfResp.ok){
-          var pdfBuf=await pdfResp.arrayBuffer();
-          var pdfDoc=await PDFLib.PDFDocument.load(new Uint8Array(pdfBuf),{ignoreEncryption:true});
-          // ห้ามเปลี่ยนกลับไปใช้ fetch(sigSrc) — sigSrc เป็น data: URL เสมอ และ CSP บล็อก (ดู imgSrcToBytes)
-          var imgBytes=await imgSrcToBytes(sigSrc);
-          var emb;
-          if(sigSrc.startsWith('data:image/jpeg')||sigSrc.startsWith('data:image/jpg')){
-            emb=await pdfDoc.embedJpg(imgBytes);
-          }else if(sigSrc.startsWith('data:image/png')){
-            emb=await pdfDoc.embedPng(imgBytes);
-          }else{
-            throw new Error('รองรับเฉพาะไฟล์ PNG หรือ JPEG สำหรับลายเซ็น กรุณาแปลงไฟล์ก่อน');
-          }
-          // guard ด้านบนรับประกันว่ามีจุดวางแล้วอย่างน้อย 1 จุด — ไม่มี fallback มุมขวาล่างอีกต่อไป
-          var _marks=_actSigMarks.slice();
-          var _pgN=pdfDoc.getPageCount();
-          for(var _mi=0;_mi<_marks.length;_mi++){
-            var _mk=_marks[_mi];
-            // ไม่มีจุดวาง (preview โหลดไม่ได้) → มุมขวาล่าง "หน้าแรก" ให้ตรงกับจุดเริ่มต้นใน docSign.js
-            var _pg=pdfDoc.getPage(Math.min(Math.max((_mk?_mk.page:1),1),_pgN)-1);
-            var pw=_pg.getWidth(),ph=_pg.getHeight();
-            var _w=180,_h=60,_sx=pw-220,_sy=40;
-            if(_mk&&typeof _mk.xFrac==='number'){
-              _w=(_mk.wFrac||180/pw)*pw;
-              _h=_mk.hFrac!=null?_mk.hFrac*ph:_w/3;
-              _sx=_mk.xFrac*pw;
-              _sy=(1-_mk.yFrac)*ph-_h;
-            }
-            _sx=Math.max(0,Math.min(pw-_w,_sx));
-            _sy=Math.max(0,Math.min(ph-_h,_sy));
-            var _fit=fitImgInBox(emb.width,emb.height,_w,_h);
-            _pg.drawImage(emb,{x:_sx+_fit.ox,y:_sy+_fit.oy,width:_fit.dw,height:_fit.dh});
-          }
-          var newBytes=await pdfDoc.save();
-          /* เซ็นทับแถว [ลงนาม] เดิมเฉพาะเมื่อไฟล์ที่เซ็นคือแถวนั้นเอง — ถ้าไฟล์ใหม่สุดในกลุ่มเป็นฉบับแก้ไข
-             ที่อัปโหลดหลังจากนั้น (รอบแก้ไข: [แก้ไข] จากตัวแก้ไข PDF หรือ "อัปโหลดฉบับแก้ไข") ให้สร้างแถว
-             [ลงนาม] ใหม่แทน ฉบับลงนามก่อนถูกส่งคืนจะได้ยังอยู่ในประวัติไฟล์ ไม่ถูกลบทิ้ง */
-          var _patchSigned=!!(signedRow&&sourceFile.id===signedRow.id);
-          var _newVer=Math.max(signedRow?(signedRow.version||1):0,sourceFile.version||1)+1;
-          var stablePath=_signedStablePath(docId,baseName,_newVer);
-          var newBlob=new Blob([newBytes],{type:'application/pdf'});
-          var oldPath=_patchSigned?signedRow.file_path:null;
-          await upFile(stablePath,newBlob);
-          _invalidateFileUrl(oldPath); // ทิ้ง signed URL เดิมใน _furlCache กันหน้าอื่นในแท็บนี้เปิดฉบับก่อนเซ็น
-          if(_patchSigned){
-            // uploaded_at ต้องขยับทุกครั้งที่เซ็นทับ — คอลัมน์นี้ default now() ตอน insert เท่านั้น ไม่มี trigger
-            // ถ้าไม่เซ็ต แถวฉบับลงนามจะค้างเวลาของ "การเซ็นครั้งแรก" ตลอด แล้วไฟล์ที่อัปทีหลัง
-            // (เช่น [แก้ไข] จากตัวแก้ไข PDF) จะกลายเป็นฉบับใหม่สุดในกลุ่ม → ผู้เซ็นคนถัดไปเซ็นทับฉบับเปล่า
-            // = ลายเซ็นคนก่อนหน้าหาย และหน้ารายละเอียดก็โชว์ฉบับไม่มีลายเซ็นเป็น "ฉบับปัจจุบัน"
-            await dpa('document_files',signedRow.id,{file_path:stablePath,file_size:newBlob.size,uploaded_by:CU.id,version:_newVer,uploaded_at:new Date().toISOString()});
-            if(oldPath&&oldPath!==stablePath) await _deleteStorage(oldPath);
-          }else{
-            await dp('document_files',{document_id:docId,file_name:'[ลงนาม] '+baseName,file_path:stablePath,file_size:newBlob.size,file_type:'application/pdf',uploaded_by:CU.id,version:_newVer});
-          }
-          await dp('document_history',{document_id:docId,action:'ฝังลายเซ็นในเอกสาร'+(_marks.length>1?' ('+_marks.length+' จุด)':'')+(_patchSigned?' (ซ้อนทับฉบับเดิม)':signedRow?' (ฉบับแก้ไข)':''),performed_by:CU.id})
-        }
-      }
-    } catch(sigErr){
-      // เดิมเขียนข้อความเตือนลง #dal ตรงนี้ แต่ข้อความ "อนุมัติเรียบร้อย" ด้านล่างเขียนทับทันที
-      // ผู้ใช้จึงเห็นว่าสำเร็จทั้งที่ลายเซ็นไม่ถูกฝัง — เก็บไว้แสดงตอนท้ายแทน + ลงบันทึกให้ตรวจย้อนหลังได้
-      console.warn('Signature embed failed:',sigErr.message);
-      _sigFailMsg=sigErr.message||'ไม่ทราบสาเหตุ';
-      try{ await dp('document_history',{document_id:docId,action:'ฝังลายเซ็นไม่สำเร็จ',performed_by:CU.id,note:_sigFailMsg}); }catch(_he){}
     }
   }
   // Send email notification

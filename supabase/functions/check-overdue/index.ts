@@ -8,29 +8,45 @@ import { corsHeaders, json } from '../_shared/cors.ts';
 import { serviceAdmin } from '../_shared/requireAuth.ts';
 import { sendBrevoEmail, brevoErrText } from '../_shared/brevo.ts';
 
+/* วันทำการ = จันทร์–ศุกร์ตามเวลาไทย ที่ไม่อยู่ใน app_settings.num_holidays
+   (รายการเดียวกับการออกเลขหนังสือขาออก — โหลดใหม่ทุกครั้งที่ cron เรียก)
+   ต้องตรงกับ add_working_days() (supabase/66_working_days_skip_holidays.sql) และ utils.js
+   เดิมนับแค่เสาร์–อาทิตย์ตามเวลา UTC: ช่วงปีใหม่/สงกรานต์ถูกนับเป็นวันทำการ จึงเตือน/อนุมัติแทนระหว่างวันหยุด */
+let HOLIDAYS = new Set<string>();
+const BKK_MS = 7 * 3600e3; // ไทยไม่มี daylight saving
+
+function isWorkDay(d: Date): boolean {
+  const t = new Date(d.getTime() + BKK_MS);
+  const dow = t.getUTCDay();
+  return dow !== 0 && dow !== 6 && !HOLIDAYS.has(t.toISOString().slice(0, 10));
+}
+
+/* เที่ยงคืนตามเวลาไทยของวันที่ d ตกอยู่ */
+function bkkMidnight(d: Date): Date {
+  const t = new Date(d.getTime() + BKK_MS);
+  t.setUTCHours(0, 0, 0, 0);
+  return new Date(t.getTime() - BKK_MS);
+}
+
 function addWorkingDays(from: Date, days: number): Date {
   const d = new Date(from);
-  let count = 0;
-  while (count < days) {
-    d.setDate(d.getDate() + 1);
-    const dow = d.getDay();
-    if (dow !== 0 && dow !== 6) count++;
+  let count = 0, guard = 0;
+  while (count < days && guard++ < 400) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (isWorkDay(d)) count++;
   }
   return d;
 }
 
 function workingDaysElapsed(from: Date): number {
-  const start = new Date(from);
-  start.setHours(0, 0, 0, 0);
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  if (start >= now) return 0;
-  let count = 0;
+  const start = bkkMidnight(new Date(from));
+  const now = bkkMidnight(new Date());
+  if (isNaN(start.getTime()) || start >= now) return 0;
+  let count = 0, guard = 0;
   const cur = new Date(start);
-  while (cur < now) {
-    cur.setDate(cur.getDate() + 1);
-    const d = cur.getDay();
-    if (d !== 0 && d !== 6) count++;
+  while (cur < now && guard++ < 5000) {
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    if (isWorkDay(cur)) count++;
   }
   return count;
 }
@@ -72,6 +88,9 @@ Deno.serve(async (req: Request) => {
   try {
     const { data: slaRow } = await admin.from('app_settings').select('value').eq('key', 'sla_cascade_days').maybeSingle();
     const slaDays = Math.max(1, parseInt(slaRow?.value ?? '3', 10) || 3);
+
+    const { data: holRow } = await admin.from('app_settings').select('value').eq('key', 'num_holidays').maybeSingle();
+    HOLIDAYS = new Set(String(holRow?.value ?? '').match(/\d{4}-\d{2}-\d{2}/g) ?? []);
 
     const { data: prefixRow } = await admin.from('app_settings').select('value').eq('key', 'email_prefix').maybeSingle();
     const emailPrefix = prefixRow?.value || '[กนค.]';
@@ -349,11 +368,10 @@ const RENOTIFY_WORKING_DAYS = 5;
 
 function subWorkingDays(from: Date, days: number): Date {
   const d = new Date(from);
-  let count = 0;
-  while (count < days) {
-    d.setDate(d.getDate() - 1);
-    const dow = d.getDay();
-    if (dow !== 0 && dow !== 6) count++;
+  let count = 0, guard = 0;
+  while (count < days && guard++ < 400) {
+    d.setUTCDate(d.getUTCDate() - 1);
+    if (isWorkDay(d)) count++;
   }
   return d;
 }

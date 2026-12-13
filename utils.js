@@ -348,13 +348,32 @@ function fitImgInBox(iw,ih,bw,bh){
   return {dw:dw,dh:dh,ox:(bw-dw)/2,oy:(bh-dh)/2};
 }
 
-/* ─── addWorkingDays: บวกวันทำการ (ข้ามเสาร์-อาทิตย์) ─── */
+/* ─── วันทำการ: ข้ามเสาร์–อาทิตย์ และวันหยุดใน SETT.num_holidays ───
+   ใช้รายการวันหยุดชุดเดียวกับการออกเลขหนังสือขาออก (ตั้งค่าระบบ → วันที่ออกเลขหนังสือขาออก)
+   เดิมข้ามแค่เสาร์–อาทิตย์ ช่วงปีใหม่/สงกรานต์จึงนับเป็นวันทำการ — เส้นตายตกในวันหยุด
+   และระบบเตือน/อนุมัติแทนขั้นตอนสุดท้ายระหว่างที่ทุกคนหยุด
+   ต้องตรงกับ add_working_days() (supabase/66_working_days_skip_holidays.sql) และ check-overdue */
+var _holCache={src:null,set:{}};
+function _holidaySet(){
+  var src=String(SETT.num_holidays||'');
+  if(_holCache.src!==src){
+    var set={}; (src.match(/\d{4}-\d{2}-\d{2}/g)||[]).forEach(function(d){set[d]=1});
+    _holCache={src:src,set:set};
+  }
+  return _holCache.set;
+}
+/* d = Date ตามเวลาเครื่อง (ผู้ใช้อยู่ไทย) */
+function isWorkDay(d){
+  var dow=d.getDay();
+  if(dow===0||dow===6) return false; // 0=อาทิตย์, 6=เสาร์
+  var ymd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  return !_holidaySet()[ymd];
+}
 function addWorkingDays(fromDate, days){
-  var d=new Date(fromDate); var added=0;
-  while(added<days){
+  var d=new Date(fromDate); var added=0, guard=0;
+  while(added<days&&guard++<400){ // guard: รายการวันหยุดกรอกผิดจนไม่เหลือวันทำการ ต้องไม่ค้างหน้า
     d.setDate(d.getDate()+1);
-    var dow=d.getDay();
-    if(dow!==0&&dow!==6) added++; // 0=อาทิตย์, 6=เสาร์
+    if(isWorkDay(d)) added++;
   }
   return d;
 }
@@ -471,7 +490,7 @@ function workingDaysLeft(targetDate){
   var end=new Date(targetDate); end.setHours(0,0,0,0);
   if(end<=now) return 0;
   var count=0; var cur=new Date(now);
-  while(cur<end){cur.setDate(cur.getDate()+1);var d=cur.getDay();if(d!==0&&d!==6)count++;}
+  while(cur<end){cur.setDate(cur.getDate()+1);if(isWorkDay(cur))count++;}
   return count;
 }
 /* คำนวณจำนวนวันทำการที่ผ่านไปแล้วนับจาก fromDate ถึงวันนี้ (คู่ตรงข้ามของ workingDaysLeft) */
@@ -481,7 +500,7 @@ function workingDaysElapsed(fromDate){
   var now=new Date(); now.setHours(0,0,0,0);
   if(start>=now) return 0;
   var count=0; var cur=new Date(start);
-  while(cur<now){cur.setDate(cur.getDate()+1);var d=cur.getDay();if(d!==0&&d!==6)count++;}
+  while(cur<now){cur.setDate(cur.getDate()+1);if(isWorkDay(cur))count++;}
   return count;
 }
 /* เส้นตายของ workflow step ที่กำลังจะ active — deadlineDays วันทำการจากเวลานี้ สิ้นสุดวันนั้น 23:59 */
@@ -855,10 +874,22 @@ function showConfirm(title, msg, onConfirm, opts){
   var cbId='_sc_'+Date.now();
   // ฝัง callback ลง window ชั่วคราว
   window[cbId]=function(){
-    delete window[cbId];
+    delete window[cbId]; delete window[cbId+'_c'];
     mw.innerHTML='';
     onConfirm();
   };
+  /* opts.onCancel — ให้ผู้เรียกที่รอคำตอบ (await new Promise) รู้ว่ากดยกเลิก ไม่ค้างรอตลอดไป
+     ไม่ส่ง onCancel = ปุ่มยกเลิกปิดหน้าต่างเฉย ๆ แบบเดิม (data-action="closeModal") */
+  if(typeof opts.onCancel==='function'){
+    window[cbId+'_c']=function(){
+      delete window[cbId]; delete window[cbId+'_c'];
+      mw.innerHTML='';
+      opts.onCancel();
+    };
+  }
+  var cancelBtn=typeof opts.onCancel==='function'
+    ?'<button class="btn btn-soft" onclick="window[\''+cbId+'_c\']()">'+esc(cancelLabel)+'</button>'
+    :'<button class="btn btn-soft" data-action="closeModal">'+esc(cancelLabel)+'</button>';
   mw.innerHTML=
     '<div class="mo">'+
     '<div class="modal" style="max-width:400px">'+
@@ -869,7 +900,7 @@ function showConfirm(title, msg, onConfirm, opts){
         detail+
       '</div>'+
       '<div class="modal-foot" style="justify-content:center;gap:10px">'+
-        '<button class="btn btn-soft" data-action="closeModal">'+esc(cancelLabel)+'</button>'+
+        cancelBtn+
         '<button class="btn '+confirmClass+'" onclick="window[\''+cbId+'\']()">'+esc(confirmLabel)+'</button>'+
       '</div>'+
     '</div></div>';

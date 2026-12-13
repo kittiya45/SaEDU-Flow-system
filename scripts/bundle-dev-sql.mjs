@@ -32,6 +32,7 @@ const FILES = [
   '63_revision_resubmit.sql',
   '64_fix_workflow_steps_policy_recursion.sql',
   '65_allow_auth_user_unlink.sql',
+  '66_working_days_skip_holidays.sql',
 ];
 
 const bundle = {};

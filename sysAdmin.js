@@ -572,7 +572,7 @@ function rAppSettingsCard(settings){
           '<option value="block"'+(_nShift?'':' selected')+'>ไม่ให้ออกเลข</option><option value="shift"'+(_nShift?' selected':'')+'>ออกได้ ลงวันทำการถัดไป</option></select>')+
     '</div>'+
     '<div style="background:#FAFAF8;border-radius:12px;padding:14px 16px;border:1px solid #EBEBEB;margin-top:10px">'+
-      _nHead('วันหยุดตามปฏิทินนิสิต','บรรทัดละวัน รูปแบบ ปี ค.ศ.-เดือน-วัน ตามด้วยชื่อวันหยุดได้ เช่น 2026-12-07 ชดเชยวันพ่อ — ไม่ต้องใส่เสาร์–อาทิตย์ · วันที่ผ่านไปแล้วลบทิ้งได้')+
+      _nHead('วันหยุดตามปฏิทินนิสิต','บรรทัดละวัน รูปแบบ ปี ค.ศ.-เดือน-วัน ตามด้วยชื่อวันหยุดได้ เช่น 2026-12-07 ชดเชยวันพ่อ — ไม่ต้องใส่เสาร์–อาทิตย์ · วันที่ผ่านไปแล้วลบทิ้งได้ · ใช้นับวันทำการของกำหนดลงนาม การเตือนเกินกำหนด และการอนุมัติอัตโนมัติด้วย (ใส่วันปิดทำการทั้งหมด เช่น ช่วงปีใหม่/สงกรานต์)')+
       '<textarea id="sett-num-4" data-key="num_holidays" rows="5" class="fi text-[12px]" style="resize:vertical;font-family:monospace" placeholder="2026-12-07 ชดเชยวันพ่อ&#10;2026-12-10 วันรัฐธรรมนูญ&#10;2026-12-31 วันสิ้นปี">'+esc(_val('num_holidays',''))+'</textarea>'+
     '</div>';
 

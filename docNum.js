@@ -19,15 +19,24 @@ function _clubCodeByName(name){
 }
 
 // Query the next available sequence number for a given category, excluding the current doc
+/* นับจาก "ปีที่อยู่ในเลข" (/{ปี พ.ศ.}) ไม่ใช่ created_at — เอกสารที่สร้างเดือน ธ.ค. แต่ออกเลขเดือน ม.ค.
+   ได้เลขของปีใหม่ เดิมกรองด้วย created_at>=1 ม.ค. ฉบับนั้นจึงหลุดจากการนับ ฉบับถัดไปในหมวดเดียวกันได้เลขซ้ำ
+   ชน unique index และลูป retry คำนวณได้เลขเดิมทุกรอบ → หมวดนั้นออกเลขไม่ได้ทั้งปี
+   (แก้ 2026-12-13 ก่อนข้ามปีครั้งแรกของระบบ — สคริปต์ 54_purge_cancelled_docs.mjs นับ max ตามปีในเลขแบบเดียวกัน)
+   การกรองตามปีในเลขยังทำให้ผลลัพธ์เล็กพอไม่โดนเพดาน 1,000 แถวของ PostgREST */
 async function _nextDocNum(docId,docType,catPfx,club,thisYear,thaiYear){
   var gnkPfx='กนค. ',fullPfx=gnkPfx+catPfx;
-  var fromDate=thisYear+'-01-01T00:00:00Z';
+  var q='?doc_type=eq.'+docType+'&doc_number=like.'+encodeURIComponent(fullPfx+'*/'+thaiYear)+'&select=doc_number,id';
   try{
+    // seq_reset_at (ปุ่ม "รีเซ็ตลำดับ" ใน ตั้งค่าระบบ) — เริ่มนับใหม่กลางปี: นับเฉพาะเอกสารหลังจุดรีเซ็ต
     var rcfg=await dg('doc_number_settings','?year=eq.'+thaiYear+'&select=seq_reset_at&limit=1');
-    if(rcfg&&rcfg[0]&&rcfg[0].seq_reset_at&&rcfg[0].seq_reset_at>fromDate) fromDate=rcfg[0].seq_reset_at;
+    var _rs=rcfg&&rcfg[0]&&rcfg[0].seq_reset_at;
+    if(_rs&&_rs>thisYear+'-01-01T00:00:00Z') q+='&created_at=gte.'+encodeURIComponent(_rs);
   }catch(e){}
-  var seq=await dg('documents','?doc_type=eq.'+docType+'&doc_number=not.is.null&created_at=gte.'+encodeURIComponent(fromDate)+'&select=doc_number,id');
-  var cat=(seq||[]).filter(function(d){
+  var seq=await dg('documents',q);
+  // dg() คืน error object แทนการ throw — ต้องโยนเอง ไม่งั้นได้ 001 ซ้ำกับฉบับที่มีอยู่
+  if(!Array.isArray(seq)) throw new Error('อ่านเลขหนังสือที่ออกแล้วไม่สำเร็จ');
+  var cat=seq.filter(function(d){
     if(d.id===docId)return false;
     var n=d.doc_number||'';
     if(!n.startsWith(fullPfx))return false;
@@ -40,6 +49,21 @@ async function _nextDocNum(docId,docType,catPfx,club,thisYear,thaiYear){
     return s>m?s:m;
   },0);
   return gnkPfx+catPfx+String(mx+1).padStart(3,'0')+(club?'-'+club:'')+'/'+thaiYear;
+}
+
+/* ลำดับ (NNN ของขาออก / NNNN ของเลขรับ) ในเลขหนังสือ — 0 ถ้าไม่ใช่รูปแบบที่ระบบออก */
+function _docNumSeq(num){
+  var m=/^กนค\. \d+?(\d{3})(?:-\d+)?\/\d{4}$/.exec(num||'')||/^(\d{4,})\/\d{4}$/.exec(num||'');
+  return m?parseInt(m[1],10):0;
+}
+/* เลขถัดจาก num ในหมวดเดียวกัน — ใช้ในลูป retry เมื่อคำนวณใหม่ได้เลขไม่สูงกว่าเลขที่เพิ่งชน
+   (แปลว่านับพลาด เช่นมีการรีเซ็ตลำดับกลางปี) ให้ข้ามเลขที่มีอยู่แล้วไปแทนการวนชนเลขเดิมจนออกเลขไม่ได้ */
+function _docNumAfter(num){
+  var m=/^(กนค\. \d+?)(\d{3})((?:-\d+)?\/\d{4})$/.exec(num||'');
+  if(m) return m[1]+String(parseInt(m[2],10)+1).padStart(3,'0')+m[3];
+  var r=/^(\d{4,})(\/\d{4})$/.exec(num||'');
+  if(r) return String(parseInt(r[1],10)+1).padStart(r[1].length,'0')+r[2];
+  return num;
 }
 
 /* ── เลขทะเบียนรับ (หนังสือขาเข้า) ──
@@ -763,9 +787,12 @@ async function _doSetDocNumberConfirmed(docId,cap){
       }catch(_ue){
         var _isDup=/duplicate key|unique|23505/i.test((_ue&&_ue.message)||'');
         if(_isSeqDoc&&_isDup&&_r<3){
+          var _collided=docNum;
           docNum=(doc.doc_type==='incoming')
             ?await _nextRecvNum(docId,thaiYear)
             :await _nextDocNum(docId,doc.doc_type,catPfx,club,thisYear,thaiYear);
+          // คำนวณใหม่แล้วไม่สูงกว่าเลขที่เพิ่งชน = การนับพลาด ไม่ใช่ race → ข้ามไปเลขถัดไป ไม่วนชนเลขเดิม
+          if(_docNumSeq(docNum)<=_docNumSeq(_collided)) docNum=_docNumAfter(_collided);
           upd.doc_number=docNum;
           if(doc.doc_type==='outgoing'&&!cap.note) note='ออกเลขหนังสือขาออก: '+docNum;
         }else{
