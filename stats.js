@@ -6,7 +6,9 @@ async function vStat(){
   var _since=new Date();
   _since.setMonth(_since.getMonth()-24);
   var _sinceStr=_since.toISOString().substring(0,10);
-  var docs=await dg('documents','?created_at=gte.'+_sinceStr+'&select=id,status,doc_type,urgency,created_at,updated_at,due_date,title,doc_number,description,project_name,from_department&order=updated_at.desc,created_at.desc&limit=5000');
+  // dgAll: limit=5000 เดิมถูก max_rows ของ PostgREST ตัดเหลือ 1000 แถวเงียบ ๆ (utils.js)
+  var docs=await dgAll('documents','?created_at=gte.'+_sinceStr+'&select=id,status,doc_type,urgency,created_at,updated_at,due_date,title,doc_number,description,project_name,from_department&order=updated_at.desc,created_at.desc,id.desc');
+  if(!Array.isArray(docs)) docs=[];
   var today=new Date().toISOString().substring(0,10);
   var total=docs.length;
   var byStatus={draft:0,pending:0,awaiting_submit:0,completed:0,rejected:0,signed:0,numbering:0,cancelled:0};

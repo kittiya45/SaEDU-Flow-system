@@ -197,6 +197,20 @@ function fCard(f,w){
 function _isSignedPdfRow(f){
   return f.file_name.indexOf('[ลงนาม]')>=0||f.file_path.indexOf('signed/')===0||/^signed_/.test(f.file_path||'');
 }
+/* PATCH แถว document_files เฉพาะเมื่อยังชี้ไฟล์ oldPath อยู่ (compare-and-swap)
+   คืน true = บันทึกแล้ว · false = มีคนบันทึกฉบับใหม่ทับไปก่อน (ต้องประทับใหม่บนฉบับล่าสุด)
+   throw = ไม่มีสิทธิ์/ผิดพลาดอื่น — 0 แถวจาก PostgREST แยกไม่ออกระหว่าง "path เปลี่ยนแล้ว" กับ "RLS ไม่ให้แก้"
+   จึงอ่านแถวซ้ำเพื่อตัดสิน ห้ามเดาว่าเป็นอย่างใดอย่างหนึ่ง */
+async function _casFilePath(id,oldPath,body){
+  var r=await fetch(SU+'/rest/v1/document_files?id=eq.'+safeId(id)+'&file_path=eq.'+encodeURIComponent(oldPath),
+    {method:'PATCH',headers:H,body:JSON.stringify(body)});
+  if(!r.ok){var e=await r.json().catch(function(){return{}});throw new Error(e.message||('HTTP '+r.status))}
+  var rows=await r.json().catch(function(){return null});
+  if(Array.isArray(rows)&&rows.length) return true;
+  var cur=await dg('document_files','?id=eq.'+safeId(id)+'&select=file_path');
+  if(Array.isArray(cur)&&cur[0]&&cur[0].file_path!==oldPath) return false;
+  throw new Error('ไม่มีสิทธิ์บันทึกไฟล์ที่ลงนามในเอกสารนี้ — ผู้ดูแลระบบต้องรัน supabase/67_workflow_safety.sql');
+}
 function _signFileBaseName(f){
   return f.file_name.replace(/^(\[(ลงนาม|ตีกลับ|แก้ไข)\]\s*)+/g,'').replace(/^(signed|reject|edited)_\d+_/,'');
 }
@@ -596,6 +610,51 @@ function canAcceptFwdDoc(doc, accepted){
   if(!isFwdPendingDoc(doc,accepted)) return false;
   if(!canAcceptDoc(doc)) return false;
   return doc.forwarded_to_id===CU.id||_canActStaffPool();
+}
+
+/* อ่านทุกแถวแบบแบ่งหน้า — PostgREST ของ Supabase ตัดผลลัพธ์ที่ max_rows (ค่าเริ่มต้น 1000) โดยไม่แจ้ง
+   limit=5000 ใน query จึงไม่มีผล ข้อมูลเกิน 1000 แถวถูกนับไม่ครบเงียบ ๆ (สถิติ, หน้าแรก, รายชื่อโครงการ)
+   q ต้องเรียงด้วยคีย์ที่ไม่ซ้ำ (ลงท้ายด้วย id) ไม่งั้นแถวที่ค่าเท่ากันอาจซ้ำ/หายระหว่างหน้า
+   วนจนได้หน้าว่าง (ไม่เดาจากขนาดหน้า — ถ้าตั้ง max_rows ต่ำกว่า 1000 ก็ยังครบ)
+   หน้าแรกผิดพลาด → คืนสิ่งที่ dg คืน (error object) ให้ผู้เรียกจัดการแบบเดิม */
+async function dgAll(t,q,cap){
+  cap=cap||20000;
+  q=q||'';
+  var out=[], off=0, sep=q.indexOf('?')>=0?'&':'?';
+  while(off<cap){
+    var page=await dg(t,q+sep+'limit=1000&offset='+off);
+    if(!Array.isArray(page)){
+      if(off===0) return page;
+      /* หน้าถัดมาพัง: คืนเท่าที่ได้ (ดีกว่าหน้าว่าง) แต่ต้องไม่เงียบ — บันทึกให้ Dev Panel เห็น */
+      try{ logSysErr('dgAll','อ่าน '+t+' ไม่ครบ: ได้ '+off+' แถวแล้วหน้าถัดไปล้มเหลว',JSON.stringify(page).slice(0,300)); }catch(e){}
+      return out;
+    }
+    if(!page.length) break;
+    out=out.concat(page); off+=page.length;
+  }
+  return out;
+}
+
+/* บัญชีที่ "ใช้งานได้จริง" สำหรับตัวเลือกผู้ลงนาม/ผู้รับ — แถวจาก user_directory
+   เกณฑ์เดียวกับ current_profile() ใน 61: เปิดอยู่ + อนุมัติแล้ว + ยังไม่หมดอายุ
+   บัญชี กนค. หมดอายุพร้อมกันทั้งชุด (expires_at) ตั้งแต่ 61 บัญชีที่หมดอายุทำอะไรในระบบไม่ได้เลย
+   ถ้ายังขึ้นในตัวเลือก (หรือถูกเลือกเป็นค่าเริ่มต้น) เอกสารจะค้างที่คนที่ไม่มีวันกดได้
+   expires_at มีใน view ตั้งแต่ 67_workflow_safety.sql — ก่อนนั้นไม่มีคอลัมน์ = ถือว่าไม่หมดอายุ */
+function dirUsable(u){
+  if(!u) return false;
+  if(u.is_active===false) return false;
+  if(u.approval_status&&u.approval_status!=='approved') return false;
+  if(u.expires_at&&new Date(u.expires_at).getTime()<=Date.now()) return false;
+  return true;
+}
+function dirUsableList(list){ return Array.isArray(list)?list.filter(dirUsable):[]; }
+/* เหตุผลที่บัญชีนี้ทำงานต่อไม่ได้ (ข้อความไทย) หรือ '' ถ้าใช้ได้ — ใช้เตือนบนขั้นตอนที่ค้าง */
+function dirUnusableWhy(u){
+  if(!u) return 'ไม่มีผู้รับผิดชอบ';
+  if(u.is_active===false) return 'บัญชีถูกปิดใช้งาน';
+  if(u.approval_status&&u.approval_status!=='approved') return 'บัญชียังไม่ได้รับอนุมัติ';
+  if(u.expires_at&&new Date(u.expires_at).getTime()<=Date.now()) return 'บัญชีหมดอายุแล้ว';
+  return '';
 }
 
 /* ใครกดยกเลิกเอกสารได้ — ผู้จัดทำเอง หรือ จนท./แอดมิน และต้องยังไม่ออกเลขหนังสือจริง

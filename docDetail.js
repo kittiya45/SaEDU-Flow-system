@@ -144,7 +144,9 @@ async function vDet(docId){
   (acks||[]).forEach(function(a){if(a.user_id&&_aIds.indexOf(a.user_id)===-1)_aIds.push(a.user_id)});
   var _aMap={};
   if(_aIds.length){
-    var _aus=await dg('user_directory','?id=in.('+_aIds.map(safeId).join(',')+')'+'&select=id,full_name,contact_email,email,position_code');
+    // select=* — ต้องการ is_active/approval_status/expires_at ด้วย (เตือนขั้นตอนที่ผู้ลงนามทำต่อไม่ได้)
+    // expires_at มีตั้งแต่ 67 — ระบุชื่อคอลัมน์ไม่ได้ เพราะ PostgREST ตอบ error ถ้ายังไม่มีคอลัมน์
+    var _aus=await dg('user_directory','?id=in.('+_aIds.map(safeId).join(',')+')'+'&select=*');
     _aus.forEach(function(u){_aMap[u.id]=u})
   }
   var creator=_aMap[doc.created_by]||{full_name:'—'};
@@ -419,6 +421,12 @@ async function vDet(docId){
       html.push('<div class="tl-spine"><div class="tl-dot '+(done?'tl-dot-done':act?'tl-dot-active':rej?'tl-dot-rejected':'tl-dot-wait')+'">'+(done?svg('ok',11):rej?svg('x',11):i+1)+'</div>'+(!last?'<div class="tl-line '+(done?'tl-line-done':'tl-line-wait')+'"></div>':'')+'</div>');
       html.push('<div class="tl-body"><div class="tl-title '+(act?'text-[#E83A00]':rej?'text-[#DC2626]':'')+'">'+esc(s.step_name)+'</div>');
       html.push('<div class="tl-sub">'+(RTH[s.role_required]||s.role_required)+(s._assigneeName?' · <strong>'+esc(s._assigneeName)+'</strong>':'')+'</div>');
+      /* ผู้ลงนามที่ทำต่อไม่ได้ (ลบบัญชี/ปิดบัญชี/หมดอายุ) — เดิมไม่มีอะไรบอก เอกสารค้างเงียบ ๆ */
+      if((s.status==='pending'||s.status==='active')&&s.step_number>1&&REASSIGN_DOC_ST.indexOf(doc.status)>=0){
+        var _uwhy=s.assigned_to?dirUnusableWhy(_aMap[s.assigned_to]):'ไม่มีผู้รับผิดชอบ';
+        if(_uwhy) html.push('<div class="tl-note text-[#B91C1C]">'+svg('warn',11)+' '+esc(_uwhy)+' — เอกสารจะค้างที่ขั้นตอนนี้'+(_canReassignSteps()?'':' กรุณาแจ้งเจ้าหน้าที่ให้เปลี่ยนผู้ลงนาม')+'</div>');
+        if(_canReassignStep(doc,s)) html.push('<button class="btn btn-soft sm" style="margin-top:6px" data-action="showReassignStep" data-id="'+s.id+'">'+svg('users',12)+' เปลี่ยนผู้ลงนาม</button>');
+      }
       if(s.action_at){
         var _adt=new Date(s.action_at);
         var _adtStr=_adt.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})+' '+_adt.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
@@ -634,7 +642,7 @@ async function showVerHist(docId){
 async function showFwdModal(docId){
   var w=$e('mwrap'); if(!w)return;
   // กรองเฉพาะ เจ้าหน้าที่ (ROLE-STF) และ อาจารย์ที่ปรึกษาชมรม (ROLE-ADV) เท่านั้น
-  var allUsers=await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&role_code=in.(ROLE-STF,ROLE-ADV)&order=full_name');
+  var allUsers=dirUsableList(await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&role_code=in.(ROLE-STF,ROLE-ADV)&order=full_name'));
   var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0]||{};
   var uOpts=allUsers.map(function(u){
     return '<option value="'+u.id+'"'+(doc.forwarded_to_id===u.id?' selected':'')+'>'+esc(u.full_name)+' ('+RTH[u.role_code]+')</option>'
@@ -1541,6 +1549,90 @@ async function showCancelDocModal(docId){
 }
 
 var _cancelDocBusy=false;
+/* ── เปลี่ยนผู้ลงนาม — เจ้าหน้าที่/แอดมิน/นักพัฒนา ──
+   ผู้ลงนามลาออก บัญชีหมดอายุ (กนค. หมดอายุพร้อมกันทั้งชุด) หรือถูกลบ → ขั้นตอนค้างโดยไม่มีใครกดได้
+   เดิมแก้ได้เฉพาะเครื่องมือใน Dev Panel · ใช้ reassign_workflow_step (67) ถ้ามี ไม่งั้น PATCH ตรง
+   (RLS workflow_steps_update ให้ is_admin()/is_dev() แก้ได้อยู่แล้ว) · ข้อความ 'เปลี่ยนผู้ลงนาม' ตรงกับฝั่ง SQL */
+var REASSIGN_DOC_ST=['draft','pending','rejected'];
+function _canReassignSteps(){return !!CU&&['ROLE-STF','ROLE-SYS','ROLE-DEV'].includes(CU.role_code)}
+function _canReassignStep(doc,s){
+  return _canReassignSteps()&&!!doc&&REASSIGN_DOC_ST.indexOf(doc.status)>=0&&!!s&&s.step_number>1&&(s.status==='pending'||s.status==='active');
+}
+async function showReassignStep(stepId){
+  var w=$e('mwrap'); if(!w) return;
+  var st=(await dg('workflow_steps','?id=eq.'+safeId(stepId)))[0];
+  var doc=st?(await dg('documents','?id=eq.'+safeId(st.document_id)))[0]:null;
+  if(!_canReassignStep(doc,st)){showAlert('เปลี่ยนผู้ลงนามขั้นตอนนี้ไม่ได้แล้ว — สถานะเอกสารหรือขั้นตอนเปลี่ยนไป','wa');return}
+  var users=dirUsableList(await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&order=full_name'))
+    .filter(function(u){return u.id!==st.assigned_to});
+  var cur=st.assigned_to?((await dg('user_directory','?id=eq.'+safeId(st.assigned_to)+'&select=*'))[0]||null):null;
+  var why=st.assigned_to?dirUnusableWhy(cur):'ไม่มีผู้รับผิดชอบ';
+  w.innerHTML='<div class="mo"><div class="modal" style="max-width:460px">'+
+    '<div class="modal-head"><span class="modal-title">'+svg('users',14)+' เปลี่ยนผู้ลงนาม</span>'+
+    '<button class="btn btn-soft sm btn-icon" data-action="closeModal">'+svg('x',14)+'</button></div>'+
+    '<div class="modal-body">'+
+      '<div class="text-[13px] leading-relaxed mb-3">ขั้นตอนที่ '+st.step_number+': <strong>'+esc(st.step_name||'')+'</strong><br>'+
+      'ผู้ลงนามปัจจุบัน: <strong>'+esc(cur?cur.full_name:'—')+'</strong>'+(why?' <span class="text-[#B91C1C]">('+esc(why)+')</span>':'')+'</div>'+
+      '<div class="fg"><label class="fl">ผู้ลงนามคนใหม่ *</label><select class="fi" id="rs-user">'+
+        _wfPersonOptsHtml('','— เลือกผู้ลงนามคนใหม่ —',{list:users,keepSelf:true})+'</select></div>'+
+      '<div class="fg"><label class="fl">เหตุผล *</label><textarea class="fi" id="rs-note" rows="2" placeholder="เช่น ลาออก / บัญชีหมดอายุ / มอบหมายผู้รักษาการ"></textarea></div>'+
+      '<div class="al al-in text-xs"><span class="al-icon">'+svg('info',13)+'</span><span>'+
+        (st.status==='active'?'ขั้นตอนนี้กำลังรออยู่ — ผู้ลงนามคนใหม่จะได้รับแจ้งทันที และได้กำหนดเวลาใหม่นับจากวันนี้':'ผู้ลงนามคนใหม่จะได้รับแจ้งเมื่อเอกสารถึงขั้นตอนนี้')+
+        ' · บันทึกไว้ในประวัติเอกสาร</span></div>'+
+      '<div id="rs-al"></div>'+
+    '</div>'+
+    '<div class="modal-foot"><button class="btn btn-soft" data-action="closeModal">ยกเลิก</button>'+
+    '<button class="btn btn-primary" data-action="doReassignStep" data-id="'+stepId+'">'+svg('ok',13)+' บันทึก</button></div>'+
+  '</div></div>';
+  _lcr();
+}
+var _reassignBusy=false;
+async function doReassignStep(stepId){
+  if(_reassignBusy) return;
+  var uid=gv('rs-user'), note=(gv('rs-note')||'').trim(), al=$e('rs-al');
+  if(!uid){ if(al) al.innerHTML=alrtH('er','กรุณาเลือกผู้ลงนามคนใหม่'); return }
+  if(!note){ if(al) al.innerHTML=alrtH('er','กรุณาระบุเหตุผล'); return }
+  _reassignBusy=true;
+  var w=$e('mwrap');
+  if(w) w.innerHTML='<div class="mo"><div class="modal"><div class="modal-body text-center py-10"><div class="sp sp-dark w-8 h-8 border-[3px] mx-auto"></div><p class="mt-4 text-[#a89e99]">กำลังเปลี่ยนผู้ลงนาม...</p></div></div></div>';
+  var docId=null;
+  try{
+    var st=(await dg('workflow_steps','?id=eq.'+safeId(stepId)))[0];
+    if(!st) throw new Error('ไม่พบขั้นตอนนี้');
+    docId=st.document_id;
+    var isActive=st.status==='active', viaRpc=false;
+    try{
+      var rr=await drpc('reassign_workflow_step',{p_step:stepId,p_user:uid,p_note:note});
+      viaRpc=true; isActive=!!(rr&&rr.active);
+    }catch(e){
+      if(!rpcFnMissing(e)){
+        var m=e.message||'';
+        if(/not usable/i.test(m)) throw new Error('บัญชีผู้ลงนามคนใหม่ใช้งานไม่ได้ (ปิดอยู่/หมดอายุ/ยังไม่อนุมัติ)');
+        if(/finished|status/i.test(m)) throw new Error('สถานะเอกสารหรือขั้นตอนเปลี่ยนไปแล้ว กรุณาเปิดเอกสารใหม่');
+        throw e;
+      }
+    }
+    if(!viaRpc){   // ยังไม่ได้รัน 67
+      var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0];
+      if(!_canReassignStep(doc,st)) throw new Error('สถานะเอกสารหรือขั้นตอนเปลี่ยนไปแล้ว กรุณาเปิดเอกสารใหม่');
+      var nu=(await dg('user_directory','?id=eq.'+safeId(uid)+'&select=*'))[0];
+      if(!dirUsable(nu)) throw new Error('บัญชีผู้ลงนามคนใหม่ใช้งานไม่ได้ (ปิดอยู่/หมดอายุ/ยังไม่อนุมัติ)');
+      var ou=st.assigned_to?((await dg('user_directory','?id=eq.'+safeId(st.assigned_to)+'&select=full_name'))[0]||null):null;
+      var b={assigned_to:uid}; if(isActive) b.deadline_datetime=stepDeadline(st.deadline_days);
+      await dpa('workflow_steps',stepId,b);
+      await dp('document_history',{document_id:docId,action:'เปลี่ยนผู้ลงนาม',performed_by:CU.id,
+        note:'ขั้นตอนที่ '+st.step_number+' ('+(st.step_name||'')+'): '+(ou?ou.full_name:'ไม่มีผู้รับผิดชอบ')+' → '+nu.full_name+' — '+note});
+    }
+    // ขั้นที่กำลังรอ → แจ้ง "ถึงคิวท่านแล้ว" ผู้ลงนามคนใหม่ (อีเมล + LINE ตามกติกา _shouldSendLineForTurn)
+    if(isActive){ try{ await sendNotifEmail(docId,'approve','pending','เปลี่ยนผู้ลงนาม: '+note); }catch(ne){console.warn('reassign notify failed:',ne)} }
+    if(w) w.innerHTML='';
+    nav('det',docId).then(function(){showAlert('เปลี่ยนผู้ลงนามเรียบร้อยแล้ว'+(isActive?' — แจ้งผู้ลงนามคนใหม่แล้ว':''),'ok')}).catch(function(){});
+  }catch(e){
+    if(w) w.innerHTML='';
+    showAlert('เปลี่ยนผู้ลงนามไม่สำเร็จ: '+(e.message||e),'er');
+  }finally{ _reassignBusy=false; }
+}
+
 async function doCancelDoc(docId){
   if(_cancelDocBusy)return;
   var note=(gv('cancel-doc-note')||'').trim();
@@ -1562,11 +1654,24 @@ async function doCancelDoc(docId){
     // done กับ rejected เป็นผลลัพธ์ที่จบแล้ว ต้องคงไว้เป็นหลักฐานว่าใครเซ็น/ใครตีกลับ
     // และต้องเคลียร์ active ให้หมด ไม่งั้นงานยังค้างในกระดิ่ง/หน้า "งานของฉัน" ซึ่งกรองด้วย step status ล้วน
     var _openSteps=wf.filter(function(s){return s.status==='pending'||s.status==='active'});
-    for(var i=0;i<_openSteps.length;i++){
-      await dpa('workflow_steps',_openSteps[i].id,{status:'cancelled'});
+    /* ทำใน transaction เดียวด้วย cancel_document (67_workflow_safety.sql) — เดิม PATCH ทีละขั้น แล้วเอกสาร แล้วประวัติ
+       ล้มกลางทาง = ขั้นตอนถูกยกเลิกบางส่วนแต่เอกสารยังรอลงนาม (งานหายจากกระดิ่งของบางคน) */
+    var _cxRpc=false;
+    try{ await drpc('cancel_document',{p_doc:docId,p_note:note}); _cxRpc=true; }
+    catch(_ce){
+      if(!rpcFnMissing(_ce)){
+        if(/status changed/i.test(_ce.message||'')) throw new Error('สถานะเอกสารเปลี่ยนไปแล้ว กรุณาเปิดเอกสารใหม่อีกครั้ง');
+        if(/not allowed/i.test(_ce.message||'')) throw new Error('คุณไม่มีสิทธิ์ยกเลิกเอกสารนี้');
+        throw _ce;
+      }
     }
-    await dpa('documents',docId,{status:'cancelled',updated_at:new Date().toISOString()});
-    await dp('document_history',{document_id:docId,action:'ยกเลิกเอกสาร',performed_by:CU.id,note:note});
+    if(!_cxRpc){   // ยังไม่ได้รัน 67 — วิธีเดิม
+      for(var i=0;i<_openSteps.length;i++){
+        await dpa('workflow_steps',_openSteps[i].id,{status:'cancelled'});
+      }
+      await dpa('documents',docId,{status:'cancelled',updated_at:new Date().toISOString()});
+      await dp('document_history',{document_id:docId,action:'ยกเลิกเอกสาร',performed_by:CU.id,note:note});
+    }
 
     /* แจ้งคนที่เกี่ยวข้อง — ค่าเริ่มต้นคือ "เฉพาะคนที่ยังมีงานค้าง" (_openSteps) + ผู้จัดทำ
        คนที่ลงนามจบไปแล้วไม่ได้รับ เพราะไม่มีอะไรต้องหยุดทำ และเห็นสถานะได้ในระบบอยู่แล้ว

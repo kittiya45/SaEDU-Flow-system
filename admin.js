@@ -299,16 +299,47 @@ async function _admRejConfirmed(uid){
 async function admDel(uid){
   if(_ADM_DEV_MODE){showAlert('การลบผู้ใช้ต้องทำโดยแอดมินหลัก (ROLE-SYS/ROLE-STF) เท่านั้น','wa');return;}
   var u=(AUSERS||[]).filter(function(x){return x.id===uid})[0];
-  var wf=[],dcCreated=[];
+  var wf=[],dcCreated=[],openDocs=[];
   try{
-    wf=await dg('workflow_steps','?assigned_to=eq.'+uid+'&select=id');
-    var _allDc=await dg('documents','?or=(created_by.eq.'+uid+',forwarded_to_id.eq.'+uid+',final_recipient_id.eq.'+uid+')&select=id,created_by,forwarded_to_id,final_recipient_id');
-    dcCreated=(_allDc||[]).filter(function(d){return d.created_by===uid});
-    var dcRef=(_allDc||[]).filter(function(d){return d.created_by!==uid&&(d.forwarded_to_id===uid||d.final_recipient_id===uid)});
-  }catch(e){}
+    wf=await dg('workflow_steps','?assigned_to=eq.'+safeId(uid)+'&select=id,status,document_id');
+    var _allDc=await dg('documents','?or=(created_by.eq.'+safeId(uid)+',forwarded_to_id.eq.'+safeId(uid)+',final_recipient_id.eq.'+safeId(uid)+')&select=id,created_by,forwarded_to_id,final_recipient_id,status,title,doc_number,doc_type');
+    if(!Array.isArray(wf)||!Array.isArray(_allDc)) throw new Error('ตรวจข้อมูลที่อ้างถึงผู้ใช้นี้ไม่สำเร็จ');
+    dcCreated=_allDc.filter(function(d){return d.created_by===uid});
+    // เอกสารที่ยังเดินอยู่และผู้ใช้นี้ถือขั้นตอนที่ยังไม่ได้ลงนาม
+    var _openIds=wf.filter(function(s){return s.status==='pending'||s.status==='active'}).map(function(s){return s.document_id});
+    if(_openIds.length){
+      var _od=await dg('documents','?id=in.('+_openIds.filter(function(v,i,a){return a.indexOf(v)===i}).map(safeId).join(',')+')&status=in.(draft,pending,rejected)&select=id,title,doc_number,status,doc_type');
+      openDocs=Array.isArray(_od)?_od:[];
+    }
+  }catch(e){showAlert('ลบผู้ใช้ไม่ได้: '+(e.message||e),'er');return;}
 
-  var detail=(dcCreated.length?'เอกสารที่สร้างโดยผู้ใช้นี้ '+dcCreated.length+' รายการจะถูกลบด้วย':'')
-            +(wf.length?(dcCreated.length?' · ':'')+' Workflow '+wf.length+' รายการจะถูกยกเลิก':'');
+  /* ห้ามลบ 2 กรณี (เดิมลบได้ แล้วเกิดความเสียหายที่ย้อนคืนไม่ได้):
+     1) ผู้ใช้สร้างเอกสารจริงไว้ — _admDelConfirmed ลบเอกสารที่ผู้ใช้สร้างทั้งหมด (พร้อมประวัติ ไฟล์ และเลขหนังสือ
+        ซึ่งทำให้เลขนั้นถูกออกซ้ำได้) — บัญชี กนค. ชุดเก่าที่หมดอายุต้อง "ปิดการใช้งาน" ไม่ใช่ลบ
+     2) ผู้ใช้ถือขั้นตอนที่ยังไม่ได้ลงนามในเอกสารที่ยังเดินอยู่ — ระบบล้างชื่อออก (assigned_to = null)
+        เอกสารจึงค้างโดยไม่มีผู้รับผิดชอบ (ข้อความเดิมเขียนว่า "จะถูกยกเลิก" ซึ่งไม่จริง)
+     ฉบับร่าง/เอกสารที่ยกเลิกแล้วลบไปพร้อมบัญชีได้ตามเดิม (บัญชีทดสอบ) */
+  var realDocs=dcCreated.filter(function(d){return ['draft','cancelled'].indexOf(d.status)<0});
+  if(realDocs.length||openDocs.length){
+    var _li=function(d){return '<li>'+esc(isIssuedDocNum(d)?d.doc_number:(d.title||'—'))+' <span class="text-[#a89e99]">('+esc(STTH[d.status]||d.status)+')</span></li>'};
+    var _more=function(arr){return arr.length>6?'<li class="text-[#a89e99]">และอีก '+(arr.length-6)+' รายการ</li>':''};
+    var mw=$e('mwrap');
+    if(mw) mw.innerHTML='<div class="mo"><div class="modal" style="max-width:460px">'+
+      '<div class="modal-head"><span class="modal-title">'+svg('warn',14)+' ลบบัญชีนี้ไม่ได้</span><button class="btn btn-soft sm btn-icon" data-action="closeModal">'+svg('x',14)+'</button></div>'+
+      '<div class="modal-body text-[13px] leading-relaxed">'+
+        (realDocs.length?'<p><strong>'+esc(u?u.full_name:'ผู้ใช้นี้')+'</strong> สร้างเอกสาร '+realDocs.length+' ฉบับ — การลบบัญชีจะลบเอกสารเหล่านี้ทั้งหมด รวมประวัติ ไฟล์ และเลขหนังสือ</p>'+
+          '<ul class="list-disc pl-5 my-2">'+realDocs.slice(0,6).map(_li).join('')+_more(realDocs)+'</ul>'+
+          '<p>ให้ใช้ <strong>ปิดการใช้งาน</strong> แทน — ผู้ใช้เข้าระบบไม่ได้ แต่เอกสารและประวัติยังอยู่ครบ</p>':'')+
+        (openDocs.length?'<p class="'+(realDocs.length?'mt-3':'')+'">เป็นผู้ลงนามที่ยังไม่ได้ลงนามใน '+openDocs.length+' เอกสารที่ยังดำเนินการอยู่ — ถ้าลบ เอกสารจะค้างโดยไม่มีผู้รับผิดชอบ</p>'+
+          '<ul class="list-disc pl-5 my-2">'+openDocs.slice(0,6).map(_li).join('')+_more(openDocs)+'</ul>'+
+          '<p>เปิดเอกสารแล้วกด <strong>เปลี่ยนผู้ลงนาม</strong> ที่ขั้นตอนนั้นก่อน</p>':'')+
+      '</div><div class="modal-foot"><button class="btn btn-primary" data-action="closeModal">เข้าใจแล้ว</button></div></div></div>';
+    _lcr();
+    return;
+  }
+
+  var detail=(dcCreated.length?'ฉบับร่าง/เอกสารที่ยกเลิกแล้วที่ผู้ใช้นี้สร้าง '+dcCreated.length+' รายการจะถูกลบด้วย':'')
+            +(wf.length?(dcCreated.length?' · ':'')+'ชื่อในขั้นตอนที่ลงนามไปแล้ว '+wf.length+' รายการจะถูกล้างออก (ประวัติการลงนามยังอยู่)':'');
   showConfirm(
     'ลบผู้ใช้งาน?',
     'ลบ '+(u?'"'+u.full_name+'"':uid)+' ออกจากระบบ — ไม่สามารถเรียกคืนได้',

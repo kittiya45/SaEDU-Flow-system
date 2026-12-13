@@ -3,8 +3,10 @@
    ปุ่มลบอยู่ในกรอบการ์ดเดียวกับเนื้อหาเสมอ ไม่ลอยแยกออกไปนอกแถว */
 /* ตัวเลือกบุคคลแบบจัดกลุ่มตามตำแหน่ง/บทบาท (optgroup) — ใช้ทั้ง picker หลัก (#wfadd ใน vForm)
    และ dropdown ของขั้นตอนที่ล็อก เพื่อให้เลื่อนหาเหมือนกันทุกจุด */
-function _wfPersonOptsHtml(selectedId, placeholder){
-  var list=(FU||[]).filter(function(u){return u.id!==CU.id&&u.role_code!=='ROLE-SYS'});
+function _wfPersonOptsHtml(selectedId, placeholder, opt){
+  /* opt.list = รายชื่ออื่นแทน FU (หน้ารายละเอียดเอกสารไม่ได้โหลด FU) · opt.keepSelf = ไม่ตัดตัวเองออก */
+  opt=opt||{};
+  var list=(opt.list||FU||[]).filter(function(u){return (opt.keepSelf||u.id!==CU.id)&&u.role_code!=='ROLE-SYS'});
   var order=POSS.concat(['ROLE-SGN','ROLE-REV','ROLE-ADV','ROLE-STF','ROLE-CRT','ROLE-DEV']);
   var html='<option value="">'+esc(placeholder||'— เลือกผู้ดำเนินการ —')+'</option>';
   order.forEach(function(key){

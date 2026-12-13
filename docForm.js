@@ -32,7 +32,8 @@ async function vForm(editId){
     var _ri=revisionReady(rs[0][0])?revisionInfo(doc,rs[1]):null;
     if(_ri) _revEdit={status:doc.status,docDate:doc.doc_date||null,issued:_ri.issued,sig:_wfSig(FS),canResume:_ri.canResume};
   }
-  FU=await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&order=full_name');
+  // dirUsableList: ตัดบัญชีที่หมดอายุออกด้วย — กันระบบเลือกหัวหน้านิสิต/เหรัญญิกชุดเก่าเป็นค่าเริ่มต้น (ดู utils.js)
+  FU=dirUsableList(await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&order=full_name'));
   // GNK-PRE auto-add จัดการใน selectDocType() ตามประเภทเอกสาร
 
   var tOpts=Object.entries(DTYPES).map(function(e){
@@ -524,7 +525,7 @@ var _KNOWN_PROJ={};       // {projKey: ตัวสะกดหลัก} ขอ
 async function _populateProjectList(clubCode){
   if(clubCode!==undefined) _PROJ_FILTER_CLUB=clubCode||'';
   try{
-    var rows=await dg('documents','?or=(project_name.not.is.null,and(doc_type.eq.incoming,description.not.is.null))&select=doc_type,project_name,description,from_department&order=created_at.desc&limit=1000');
+    var rows=await dgAll('documents','?or=(project_name.not.is.null,and(doc_type.eq.incoming,description.not.is.null))&select=doc_type,project_name,description,from_department&order=created_at.desc,id.desc');
     if(!Array.isArray(rows)) return;
     _KNOWN_PROJ=projLabels(rows);
     var mine={};
@@ -651,7 +652,38 @@ function attachFormEvents(){
 }
 
 /* เขียน workflow_steps ใหม่ทั้งชุดตาม FS (ใช้เมื่อแก้ไขลำดับขั้นของฉบับร่าง) — ลบของเดิมก่อนแล้วใส่ใหม่ */
-async function _rebuildDraftSteps(docId,finalStatus){
+/* เขียนขั้นตอนใหม่ทั้งชุดจาก FS แล้วตั้งสถานะเอกสาร (docStatus) + current_step (curStep) ไปพร้อมกัน
+   finalStatus = 'pending' (ส่งเลย: ขั้น 1 done, ขั้น 2 active) หรืออื่น ๆ (ร่าง: ขั้น 1 active)
+   ใช้ replace_workflow_steps (67_workflow_safety.sql) — transaction เดียว ล้มตรงไหนก็ย้อนกลับทั้งหมด
+   ยังไม่ได้รัน 67 → วิธีเดิม: ลบทีละแถว ยืนยันว่าลบหมด แล้วใส่ใหม่ทีละแถว (ล้มกลางทาง = ขั้นตอนไม่ครบ) */
+async function _rebuildDraftSteps(docId,finalStatus,docStatus,curStep){
+  var _now=new Date().toISOString();
+  var rows=[];
+  for(var i=0;i<FS.length;i++){
+    var stepSt,extraSt={};
+    if(finalStatus==='pending'&&i===0){
+      stepSt='done';extraSt={action_taken:'approve',action_at:_now,completed_at:_now};
+    }else if(finalStatus==='pending'&&i===1){
+      stepSt='active';extraSt={deadline_datetime:stepDeadline(FS[i].deadline_days)};
+    }else{
+      stepSt=i===0?'active':'pending';
+      if(stepSt==='active') extraSt={deadline_datetime:stepDeadline(FS[i].deadline_days)};
+    }
+    rows.push(Object.assign({
+      step_number:i+1,status:stepSt,
+      step_name:FS[i].step_name,role_required:FS[i].role_required||null,
+      assigned_to:FS[i].assigned_to||null,deadline_days:FS[i].deadline_days||2
+    },extraSt));
+  }
+  try{
+    await drpc('replace_workflow_steps',{p_doc:docId,p_steps:rows,p_status:docStatus,p_current_step:curStep});
+    return;
+  }catch(e){
+    if(!rpcFnMissing(e)){
+      if(/status changed/i.test(e.message||'')) throw new Error('สถานะเอกสารเปลี่ยนไปแล้ว (มีผู้ดำเนินการระหว่างที่แก้ไข) — กรุณาเปิดเอกสารใหม่อีกครั้ง');
+      throw e;
+    }
+  }
   var old=await dg('workflow_steps','?document_id=eq.'+safeId(docId)+'&select=id');
   if(Array.isArray(old)&&old.length){
     // ⚠️ ห้ามกลืน error ตรงนี้เด็ดขาด — เดิมเป็น try{...}catch(e){} ที่ไม่ทำอะไรเลย
@@ -664,24 +696,10 @@ async function _rebuildDraftSteps(docId,finalStatus){
       throw new Error('ลบขั้นตอนเดิมไม่สำเร็จ ('+left.length+' ขั้นตอนยังค้างอยู่) — ยกเลิกการบันทึกเพื่อไม่ให้ขั้นตอนซ้ำซ้อน กรุณาแจ้งผู้ดูแลระบบ');
     }
   }
-  var _now=new Date().toISOString();
-  for(var i=0;i<FS.length;i++){
-    var stepSt,extraSt={};
-    if(finalStatus==='pending'&&i===0){
-      stepSt='done';extraSt={action_taken:'approve',action_at:_now,completed_at:_now};
-    }else if(finalStatus==='pending'&&i===1){
-      stepSt='active';extraSt={deadline_datetime:stepDeadline(FS[i].deadline_days)};
-    }else{
-      stepSt=i===0?'active':'pending';
-      if(stepSt==='active') extraSt={deadline_datetime:stepDeadline(FS[i].deadline_days)};
-    }
-    var _row=Object.assign({
-      document_id:docId,step_number:i+1,status:stepSt,
-      step_name:FS[i].step_name,role_required:FS[i].role_required||null,
-      assigned_to:FS[i].assigned_to||null,deadline_days:FS[i].deadline_days||2
-    },extraSt);
-    await dp('workflow_steps',_row);
+  for(var k2=0;k2<rows.length;k2++){
+    await dp('workflow_steps',Object.assign({document_id:docId},rows[k2]));
   }
+  await dpa('documents',docId,{status:docStatus,current_step:curStep});
 }
 
 /* ─── DOC NUMBER GENERATOR ─── */
@@ -805,8 +823,7 @@ async function saveDoc(status){
   await _saveRecvNo(FDI);
   var _stepsChanged=_editDraftSteps&&_wfSig(FS)!==_revEdit.sig;
   if(_stepsChanged){
-    await _rebuildDraftSteps(FDI,'draft');   // ลำดับ/ผู้ลงนามเปลี่ยน → ลายเซ็นเดิมไม่ตรงกับขั้นตอนใหม่ ต้องลงนามใหม่ทั้งหมด
-    await dpa('documents',FDI,{current_step:1});
+    await _rebuildDraftSteps(FDI,'draft',_revEdit.status,1);   // ลำดับ/ผู้ลงนามเปลี่ยน → ลายเซ็นเดิมไม่ตรงกับขั้นตอนใหม่ ต้องลงนามใหม่ทั้งหมด
   }
   await dp('document_history',{document_id:FDI,action:'แก้ไขเอกสาร',performed_by:CU.id,note:_stepsChanged?'ปรับลำดับ/ผู้ลงนามระหว่างแก้ไข — ต้องลงนามใหม่ทั้งหมด':'แก้ไขข้อมูลเอกสารระหว่างรอบแก้ไข'});
   _formDirty=false;
@@ -816,27 +833,27 @@ async function saveDoc(status){
     nav('det',_fid).then(function(){if(_send) showResubmitModal(_fid).catch(function(e){showAlert('เปิดหน้าต่างส่งฉบับแก้ไขไม่สำเร็จ: '+e.message,'er')})}).catch(function(){});
   },700);
     } else if(FDI){
-  await dpa('documents',FDI,Object.assign({},body,{total_steps:FS.length,updated_at:new Date().toISOString()}));
+  // แก้ลำดับขั้นตอนของฉบับร่าง: คงสถานะ draft ไว้ก่อน — _rebuildDraftSteps ตั้งสถานะสุดท้ายพร้อมกับเขียนขั้นตอน
+  // (replace_workflow_steps รับเฉพาะเอกสารที่ยังเป็น draft/rejected — ถ้าตั้ง pending ก่อน RPC จะปฏิเสธ)
+  await dpa('documents',FDI,Object.assign({},body,{total_steps:FS.length,updated_at:new Date().toISOString()},_editDraftSteps?{status:'draft'}:{}));
   await _saveRecvNo(FDI);
   if(_editDraftSteps){
     // แก้ไขลำดับ/ผู้ลงนามของฉบับร่าง → เขียน workflow_steps ใหม่ตาม FS ที่จัดเรียง
     var _fin=status;
-    await _rebuildDraftSteps(FDI,_fin);
+    var _docSt='draft',_curSt=1;
     if(_fin==='pending'){
-      if(FS.length===1){
-        var _autoSt=['incoming','outgoing'].indexOf(_dtype)>=0?'numbering':'completed';
-        await dpa('documents',FDI,{status:_autoSt,current_step:1});
-        _fin=_autoSt;
-      }else{
-        await dpa('documents',FDI,{status:'pending',current_step:2});
-      }
+      if(FS.length===1){ _docSt=['incoming','outgoing'].indexOf(_dtype)>=0?'numbering':'completed'; _curSt=1; }
+      else{ _docSt='pending'; _curSt=2; }
+    }
+    await _rebuildDraftSteps(FDI,_fin,_docSt,_curSt);
+    if(_fin==='pending'){
+      if(FS.length===1) _fin=_docSt;
       await dp('document_history',{document_id:FDI,action:'ส่งเข้าระบบอีกครั้ง',performed_by:CU.id,note:'แก้ไขลำดับ/ผู้ลงนามแล้วส่งใหม่'});
       try{
         if(FS.length===1) await sendNotifEmail(FDI,'create',_fin,'');
         else await sendNotifEmail(FDI,'resubmit','pending','');
       }catch(e2){}
     }else{
-      await dpa('documents',FDI,{status:'draft',current_step:1});
       await dp('document_history',{document_id:FDI,action:'แก้ไขเอกสาร',performed_by:CU.id,note:'ปรับลำดับ/ผู้ลงนามของฉบับร่าง'});
     }
     a.innerHTML=alrtH('ok',status==='pending'?'ส่งเข้าระบบเรียบร้อยแล้ว':'บันทึกร่างเรียบร้อยแล้ว');

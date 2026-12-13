@@ -96,7 +96,7 @@ async function showAckProposeModal(docId){
   var w=$e('mwrap'); if(!w)return;
   w.innerHTML='<div class="mo"><div class="modal"><div class="modal-body text-center py-10"><div class="sp sp-dark w-8 h-8 border-[3px] mx-auto"></div><p class="mt-4 text-[#a89e99]">กำลังโหลดรายชื่อ...</p></div></div></div>';
   var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0]||{};
-  var users=await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&select=id,full_name,position_code,role_code,department&order=full_name');
+  var users=dirUsableList(await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&order=full_name'));
   if(!Array.isArray(users)) users=[];
   var acks=await loadDocAcks(docId);
   if(!acks){
@@ -189,9 +189,9 @@ async function _autoProposeAckToAddressee(docId,note){
   if(!doc.addressed_to) return {added:[],reason:'no_holder'};
   var acks=await loadDocAcks(docId);
   if(!acks) return {added:[],reason:'unavailable'};          // ยังไม่ได้รัน 43_incoming_receive_no_and_ack.sql
-  var holders=await dg('user_directory','?position_code=eq.'+encodeURIComponent(doc.addressed_to)+'&is_active=eq.true&approval_status=eq.approved&select=id,full_name,email,contact_email,position_code');
+  var holders=await dg('user_directory','?position_code=eq.'+encodeURIComponent(doc.addressed_to)+'&is_active=eq.true&approval_status=eq.approved');
   if(!Array.isArray(holders)) return {added:[],reason:'unavailable'};
-  holders=holders.filter(function(u){return u.id!==doc.created_by});
+  holders=dirUsableList(holders).filter(function(u){return u.id!==doc.created_by});   // ตัดบัญชีหมดอายุ (utils.js)
   if(!holders.length) return {added:[],reason:'no_holder'};
   var already={}; acks.forEach(function(a){already[a.user_id]=true});
   var todo=holders.filter(function(u){return !already[u.id]});
@@ -431,8 +431,20 @@ async function doAckConfirm(docId){
 /* ประทับลายเซ็นรับทราบ + ข้อความ "รับทราบ / ชื่อ / วันที่" ลงบน PDF
    เดินตามกติกาเดียวกับ doAct() ทุกข้อ: เลือกไฟล์ด้วย _signPdfWorkingCopy, path ใหม่ทุกครั้ง,
    ล้าง _furlCache, fetch แบบ cache:'reload', และขยับ uploaded_at เมื่อ PATCH ทับแถวเดิม
-   คืน {ok:true} หรือ {ok:false,err:'...'} — ไม่ throw เพื่อให้การรับทราบยังถูกบันทึกได้ */
+   คืน {ok:true} หรือ {ok:false,err:'...'} — ไม่ throw เพื่อให้การรับทราบยังถูกบันทึกได้
+
+   ผู้รับทราบหลายคนกดพร้อมกันได้ (ระบบติ๊กเลขานุการ + หัวหน้านิสิตเป็นค่าเริ่มต้น) — เดิมทุกคนอ่านไฟล์
+   ฉบับเดียวกัน ประทับ แล้ว PATCH ทับแถวเดียวกัน คนที่บันทึกทีหลังจึงลบลายเซ็นของคนก่อนทิ้งจากไฟล์
+   ทั้งที่ document_acks ยังบอกว่าเซ็นแล้ว ตอนนี้บันทึกแบบ compare-and-swap (_casFilePath ใน utils.js):
+   แถวต้องยังชี้ไฟล์เดิมที่เราอ่านมา ไม่งั้นทิ้งไฟล์ของเราแล้วประทับใหม่บนฉบับล่าสุด (สูงสุด 3 รอบ) */
 async function _ackEmbedSig(docId,sigSrc,marks){
+  for(var attempt=0;attempt<3;attempt++){
+    var r=await _ackStampOnce(docId,sigSrc,marks);
+    if(!r.conflict) return r;
+  }
+  return {ok:false,err:'มีผู้รับทราบคนอื่นบันทึกลายเซ็นลงไฟล์เดียวกันพร้อมกันหลายครั้ง กรุณาลองใหม่อีกครั้ง'};
+}
+async function _ackStampOnce(docId,sigSrc,marks){
   try{
     var allPdfs=await dg('document_files','?document_id=eq.'+safeId(docId)+'&file_type=like.application%2Fpdf');
     var sp=_signPdfWorkingCopy(Array.isArray(allPdfs)?allPdfs:[]);
@@ -505,17 +517,42 @@ async function _ackEmbedSig(docId,sigSrc,marks){
     }
 
     var newBytes=await pdfDoc.save();
-    var newVer=(signedRow?(signedRow.version||1):(sourceFile.version||1))+1;
+    /* เซ็นทับแถว [ลงนาม] เดิมเฉพาะเมื่อไฟล์ที่ประทับคือแถวนั้นเอง (กติกาเดียวกับ _prepareApproveSig ใน docDetail.js)
+       ถ้าฉบับใหม่สุดเป็นไฟล์แก้ไขที่อัปทีหลัง ให้สร้างแถว [ลงนาม] ใหม่ — ฉบับเดิมยังอยู่ในประวัติ */
+    var patchSigned=!!(signedRow&&sourceFile.id===signedRow.id);
+    var newVer=Math.max(signedRow?(signedRow.version||1):0,sourceFile.version||1)+1;
     var stablePath=_signedStablePath(docId,baseName,newVer);
     var blob=new Blob([newBytes],{type:'application/pdf'});
-    var oldPath=signedRow?signedRow.file_path:null;
+    _notePendingUpload(stablePath);   // แท็บปิดกลางทาง → _sweepStalePendingUploads เก็บกวาดให้
     await upFile(stablePath,blob);
-    _invalidateFileUrl(oldPath);
-    if(signedRow){
-      await dpa('document_files',signedRow.id,{file_path:stablePath,file_size:blob.size,uploaded_by:CU.id,version:newVer,uploaded_at:new Date().toISOString()});
+    if(patchSigned){
+      var oldPath=signedRow.file_path;
+      var won=await _casFilePath(signedRow.id,oldPath,{file_path:stablePath,file_size:blob.size,uploaded_by:CU.id,version:newVer,uploaded_at:new Date().toISOString()});
+      if(!won){ await _deleteStorage(stablePath); _forgetPendingUpload(stablePath); return {ok:false,conflict:true}; }
+      _forgetPendingUpload(stablePath);
+      _invalidateFileUrl(oldPath);
       if(oldPath&&oldPath!==stablePath) await _deleteStorage(oldPath);
     }else{
-      await dp('document_files',{document_id:docId,file_name:'[ลงนาม] '+baseName,file_path:stablePath,file_size:blob.size,file_type:'application/pdf',uploaded_by:CU.id,version:newVer});
+      var known={}; (Array.isArray(allPdfs)?allPdfs:[]).forEach(function(f){known[f.id]=1});
+      var ins=await dp('document_files',{document_id:docId,file_name:'[ลงนาม] '+baseName,file_path:stablePath,file_size:blob.size,file_type:'application/pdf',uploaded_by:CU.id,version:newVer});
+      _forgetPendingUpload(stablePath);
+      var mine=Array.isArray(ins)&&ins[0]?ins[0]:null;
+      /* สองคนสร้างแถว [ลงนาม] แรกพร้อมกัน → มีสองแถว แต่ละแถวมีลายเซ็นคนเดียว
+         ตกลงกันโดยไม่ต้องคุยกัน: แถวที่ใหม่กว่า (uploaded_at แล้ว id) เป็นฝ่ายถอย — ลบแถว+ไฟล์ของตัวเอง
+         แล้วประทับใหม่ทับแถวของอีกฝ่าย (ซึ่งตอนนั้นเป็นฉบับลงนามใหม่สุดในกลุ่ม) */
+      if(mine){
+        var after=await dg('document_files','?document_id=eq.'+safeId(docId)+'&file_type=like.application%2Fpdf');
+        var bn=_signFileBaseName(mine);
+        var rivals=(Array.isArray(after)?after:[]).filter(function(f){
+          return f.id!==mine.id&&!known[f.id]&&_isSignedPdfRow(f)&&_signFileBaseName(f)===bn;
+        });
+        var _key=function(f){return (f.uploaded_at||'')+'|'+f.id};
+        if(rivals.some(function(f){return _key(f)<_key(mine)})){
+          try{ await dd('document_files',mine.id); }catch(_de){console.warn('ack: remove losing row failed',_de)}
+          await _deleteStorage(stablePath);
+          return {ok:false,conflict:true};
+        }
+      }
     }
     await dp('document_history',{document_id:docId,action:'ประทับลายเซ็นรับทราบในเอกสาร'+(marks.length>1?' ('+marks.length+' จุด)':'')+(thFont?'':' (ไม่มีข้อความกำกับ — โหลดฟอนต์ไทยไม่ได้)'),performed_by:CU.id});
     return {ok:true};

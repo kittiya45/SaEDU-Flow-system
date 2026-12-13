@@ -154,7 +154,9 @@ var DEV_MIGRATIONS=[
   {file:'65_allow_auth_user_unlink.sql',order:18,title:'ให้ลบบัญชีผู้ใช้ได้',desc:'trigger users_security_fields จาก 61 ขวาง FK ON DELETE SET NULL ตอนลบ auth.users → ลบผู้ใช้ไม่ได้ ("ไม่สามารถลบผู้ใช้ได้ — {}") — อนุญาตให้ระบบ Auth ปลด auth_uid ได้ โดยคอลัมน์อื่นห้ามเปลี่ยน — ต้องรันหลัง 61',
    manual:true,desc2:'ตรวจด้วยการลบบัญชีทดสอบในหน้าจัดการผู้ใช้ — ถ้าลบสำเร็จถือว่าพร้อม (หรือดูผลลัพธ์ท้ายไฟล์ unlink_allowed = true)'},
   {file:'66_working_days_skip_holidays.sql',order:19,title:'วันทำการไม่นับวันหยุด',desc:'add_working_days() เดิมข้ามแค่เสาร์–อาทิตย์ (ตามเวลา UTC) — กำหนดลงนาม การเตือนเกินกำหนด และการอนุมัติอัตโนมัติจึงนับช่วงปิดทำการปีใหม่/สงกรานต์เป็นวันทำการ ตอนนี้ข้ามวันหยุดใน num_holidays (ตั้งค่าระบบ → วันที่ออกเลขหนังสือขาออก) ตามเวลาไทย — ต้อง deploy check-overdue ใหม่คู่กัน',
-   manual:true,desc2:'ดูผลลัพธ์ท้ายไฟล์: ถ้าใส่ 2026-12-31 เป็นวันหยุดแล้ว next_working_day ต้องไม่ใช่ 2026-12-31'}
+   manual:true,desc2:'ดูผลลัพธ์ท้ายไฟล์: ถ้าใส่ 2026-12-31 เป็นวันหยุดแล้ว next_working_day ต้องไม่ใช่ 2026-12-31'},
+  {file:'67_workflow_safety.sql',order:20,title:'ลายเซ็นรับทราบ + เปลี่ยนผู้ลงนาม + ยกเลิกแบบ transaction',desc:'ผู้ที่ถูกเสนอให้รับทราบ (ที่ไม่ใช่ผู้จัดทำ/เจ้าหน้าที่) บันทึกไฟล์ที่ประทับลายเซ็นไม่ได้เพราะ RLS ของ document_files — เพิ่มสิทธิ์ให้ผู้ที่ยังรอรับทราบ; user_directory เพิ่ม expires_at (ไม่ให้บัญชีหมดอายุขึ้นในตัวเลือกผู้ลงนาม); RPC cancel_document, replace_workflow_steps, reassign_workflow_step — ต้องรันหลัง 05, 22, 40, 43, 61, 64',
+   probe:async function(){return _devRpcExists('reassign_workflow_step',{p_step:_FAKE_DOC,p_user:_FAKE_DOC,p_note:''});}}
 ];
 
 async function _devRunMigrationProbes(){

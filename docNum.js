@@ -122,7 +122,7 @@ async function showNumModal(docId){
   var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0]||{};
   var today=new Date().toISOString().slice(0,10);
   // รายชื่อ จนท.กิจการนิสิต — ใช้ร่วมทั้งฟอร์มขาเข้าและขาออก (บังคับเลือกผู้รับก่อนออกเลข)
-  var _stfList=await dg('user_directory','?role_code=eq.ROLE-STF&is_active=eq.true&approval_status=eq.approved&order=full_name');
+  var _stfList=dirUsableList(await dg('user_directory','?role_code=eq.ROLE-STF&is_active=eq.true&approval_status=eq.approved&order=full_name'));
   if(!Array.isArray(_stfList)) _stfList=[];
   var _fwdFieldHtml=_numFwdNoticeHtml(_stfList);
 
@@ -138,7 +138,7 @@ async function showNumModal(docId){
     else try{ _nextNo=await _nextRecvNum(docId,_thaiYear); }catch(_ne){ console.warn('อ่านทะเบียนรับไม่สำเร็จ:',_ne); }
     // ผู้ดำรงตำแหน่งที่หนังสือส่งถึง — จะถูกเสนอให้รับทราบอัตโนมัติหลังลงทะเบียน
     var _addrPos=doc.addressed_to||'';
-    var _addrUsers=_addrPos?await dg('user_directory','?position_code=eq.'+encodeURIComponent(_addrPos)+'&is_active=eq.true&approval_status=eq.approved&select=id,full_name&order=full_name'):[];
+    var _addrUsers=_addrPos?dirUsableList(await dg('user_directory','?position_code=eq.'+encodeURIComponent(_addrPos)+'&is_active=eq.true&approval_status=eq.approved&order=full_name')):[];
     if(!Array.isArray(_addrUsers)) _addrUsers=[];
     _addrUsers=_addrUsers.filter(function(u){return u.id!==doc.created_by});
     var _addrLbl=_addrPos?(PTH[_addrPos]||_addrPos):'';
@@ -941,7 +941,7 @@ async function _notifyNumberForward(docId, docNum, note, fwdId, fwdStaffAll, lbl
 async function _notifyStaffPoolForward(docId, docNum, note, lbl){
   lbl=lbl||'ขาออก';
   var doc2=(await dg('documents','?id=eq.'+safeId(docId)))[0]||{};
-  var staff=await dg('user_directory','?role_code=eq.ROLE-STF&is_active=eq.true&approval_status=eq.approved&select=id,full_name,email,contact_email');
+  var staff=dirUsableList(await dg('user_directory','?role_code=eq.ROLE-STF&is_active=eq.true&approval_status=eq.approved'));
   if(!Array.isArray(staff)) staff=[];
   var fwdSubj='[กนค.] ส่งเข้ากิจการทั้งหมด: '+(doc2.title||'');
   var _lnSteps=[];

@@ -326,12 +326,13 @@ function _buildCal(){
 /* ─── DASHBOARD ─── */
 async function vDash(){
   var _ds=await Promise.all([
-    dg('documents','?order=created_at.desc&limit=500&select=id,title,doc_type,status,urgency,due_date,created_by,created_at,doc_number'),
+    // ทุกฉบับ ไม่ใช่ 500 ฉบับล่าสุด — ตัวเลขบนการ์ดนับจากชุดนี้ เอกสารเก่าที่ยังค้างต้องถูกนับด้วย (dgAll ใน utils.js)
+    dgAll('documents','?order=created_at.desc,id.desc&select=id,title,doc_type,status,urgency,due_date,created_by,created_at,doc_number'),
     dg('workflow_steps','?assigned_to=eq.'+CU.id+'&select='+STEP_REACH_SEL),
     // บอร์ดประกาศ — ตารางอาจยังไม่ถูกสร้าง (supabase/18_create_announcements.sql) → ได้ error object → ซ่อนการ์ดเงียบ ๆ
     dg('announcements','?is_active=eq.true&order=pinned.desc,created_at.desc&limit=10').catch(function(){return null})
   ]);
-  var _allD2=_ds[0], _mySteps2=_ds[1];
+  var _allD2=Array.isArray(_ds[0])?_ds[0]:[], _mySteps2=_ds[1];
   var _anns=Array.isArray(_ds[2])?_ds[2]:[];
   var _annAuthors={};
   if(_anns.length){

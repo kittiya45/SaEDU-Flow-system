@@ -94,6 +94,8 @@ document.addEventListener('click', function(e){
   else if(a==='revUp'){var _ru=$e('rev-up');if(_ru)_ru.click()}
   else if(a==='showCancelDocModal') showCancelDocModal(id);
   else if(a==='doCancelDoc') doCancelDoc(id);
+  else if(a==='showReassignStep') showReassignStep(id);
+  else if(a==='doReassignStep') doReassignStep(id);
   else if(a==='admDelDoc') admDelDoc(id);
   else if(a==='admChgStatus') admChgStatus(id);
   else if(a==='doAdmChgStatus') doAdmChgStatus(id, el.dataset.status);

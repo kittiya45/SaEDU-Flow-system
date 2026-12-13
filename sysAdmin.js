@@ -815,7 +815,7 @@ function rWfTemplatesCard(templates){
 async function showWfTemplateModal(tmplId, docType){
   var w=$e('mwrap'); if(!w)return;
   _wfTplSteps=[];
-  _wfTplUsers=await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&role_code=neq.ROLE-SYS&order=full_name&select=id,full_name,role_code');
+  _wfTplUsers=dirUsableList(await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&role_code=neq.ROLE-SYS&order=full_name'));
   var tmplName='';
   if(tmplId){
     try{
