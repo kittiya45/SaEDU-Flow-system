@@ -138,6 +138,9 @@ async function vDet(docId){
   if(doc.forwarded_to_id&&_aIds.indexOf(doc.forwarded_to_id)===-1) _aIds.push(doc.forwarded_to_id);
   if(doc.final_recipient_id&&_aIds.indexOf(doc.final_recipient_id)===-1) _aIds.push(doc.final_recipient_id);
   if(doc.accepted_by&&_aIds.indexOf(doc.accepted_by)===-1) _aIds.push(doc.accepted_by);
+  // ผู้ส่งคืน/ผู้ตีกลับ (รอบแก้ไข) — อาจเป็นเจ้าหน้าที่ที่ไม่อยู่ในขั้นตอนใดเลย
+  if(doc.revision_by&&_aIds.indexOf(doc.revision_by)===-1) _aIds.push(doc.revision_by);
+  wf.forEach(function(s){if(s.rejected_by&&_aIds.indexOf(s.rejected_by)===-1)_aIds.push(s.rejected_by)});
   (acks||[]).forEach(function(a){if(a.user_id&&_aIds.indexOf(a.user_id)===-1)_aIds.push(a.user_id)});
   var _aMap={};
   if(_aIds.length){
@@ -156,6 +159,8 @@ async function vDet(docId){
 
   // ตรวจสอบว่ามีการส่งคืนแก้ไขในอดีตหรือไม่
   var hasRejectedHistory=wf.some(function(s){return s.status==='rejected'});
+  // รอบแก้ไข (ตีกลับ / เจ้าหน้าที่ส่งคืน / ผู้จัดทำดึงกลับ) — null ถ้าไม่ได้อยู่ระหว่างแก้ไข
+  var _rev=revisionInfo(doc,wf);
 
   var _fwdAcceptedEarly=hist.some(function(h){
     return h.action&&h.action.indexOf('เจ้าหน้าที่รับเอกสาร')>=0&&acceptIsCurrent(h.performed_at,doc.forwarded_at);
@@ -189,11 +194,26 @@ async function vDet(docId){
       '<div style="margin-top:3px">ประวัติการลงนามและเลขหนังสือถูกเก็บไว้เป็นหลักฐาน (เลขไม่ถูกนำไปใช้ซ้ำ) · หากต้องการนำกลับมาใช้ ให้ผู้ดูแลระบบเปลี่ยนสถานะกลับเป็น "ร่างเอกสาร"</div>'+_cxNote+'</span></div>');
   }
   var _canNum=doc.status==='numbering'&&(doc.created_by===CU.id||['ROLE-SYS','ROLE-STF'].includes(CU.role_code));
-  if(doc.status==='numbering'&&doc.doc_type==='incoming') banners.push('<div class="al al-wa"><span class="al-icon">'+svg('pen',13)+'</span><span>'+(_canNum?'<strong>หนังสือขาเข้ารอลงทะเบียนรับ</strong> กดปุ่ม “ลงทะเบียนรับ” ด้านบนเพื่อออกเลขรับและประทับตรารับ':'<strong>รอลงทะเบียนรับ</strong>')+'</span></div>');
+  // เลขหนังสือออกไปแล้วก่อนถูกส่งคืน → ประทับเลขเดิมลงฉบับแก้ไข ไม่ออกเลขใหม่ (ดู showNumModal)
+  var _reNum=doc.status==='numbering'&&doc.doc_type==='outgoing'&&isIssuedDocNum(doc);
+  if(_reNum) banners.push('<div class="al al-wa"><span class="al-icon">'+svg('pen',13)+'</span><span>'+(_canNum
+    ?'<strong>ฉบับแก้ไขพร้อมประทับเลขเดิม</strong> — กด “ประทับเลขเดิม” ด้านบนเพื่อประทับเลขที่ '+esc(doc.doc_number)+' ลงฉบับแก้ไข แล้วส่งเข้าคิวเจ้าหน้าที่อีกครั้ง'
+    :'<strong>รอผู้จัดทำประทับเลขเดิม</strong> ('+esc(doc.doc_number)+') ลงฉบับแก้ไข')+'</span></div>');
+  else if(doc.status==='numbering'&&doc.doc_type==='incoming') banners.push('<div class="al al-wa"><span class="al-icon">'+svg('pen',13)+'</span><span>'+(_canNum?'<strong>หนังสือขาเข้ารอลงทะเบียนรับ</strong> กดปุ่ม “ลงทะเบียนรับ” ด้านบนเพื่อออกเลขรับและประทับตรารับ':'<strong>รอลงทะเบียนรับ</strong>')+'</span></div>');
   else if(doc.status==='numbering'){
     banners.push('<div class="al al-wa"><span class="al-icon">'+svg('pen',13)+'</span><span>'+(_canNum?'<strong>ลายเซ็นครบทุกขั้นตอนแล้ว</strong> กดปุ่ม “ออกเลขหนังสือ” ด้านบนเพื่อกำหนดเลขที่และวันที่':'<strong>รอผู้จัดทำออกเลขที่หนังสือ</strong> เอกสารผ่านการลงนามครบแล้ว')+'</span></div>');
     // หนังสือขาออก: บอกล่วงหน้าว่าออกเลขได้ช่วงไหน (คิดจากเวลาเครื่อง — หน้าออกเลขเช็คกับเวลาเซิร์ฟเวอร์อีกครั้ง)
     if(_canNum&&doc.doc_type==='outgoing') banners.push(rNumIssueNote(numIssueInfo()));
+  }
+  // แผงรอบแก้ไข — ผู้จัดทำเห็นขั้นตอนที่ต้องทำ คนอื่นเห็นว่าเอกสารอยู่ระหว่างแก้ไข
+  if(_rev) banners.unshift(_rRevisionPanel(doc,_rev,wf,files,hist,_aMap));
+  // ฉบับแก้ไขถึงคิวผู้ลงนาม — บอกว่าแก้อะไร (ข้อความจากผู้จัดทำตอนส่งฉบับแก้ไข)
+  if(canAct){
+    var _lastTurn=hist.filter(function(h){return h.action==='อนุมัติ / ลงนาม'||(h.action||'').indexOf('ส่งใหม่อีกครั้ง')===0})[0];
+    if(_lastTurn&&_lastTurn.action==='ส่งใหม่อีกครั้ง (ฉบับแก้ไข)'){
+      banners.push('<div class="al al-in"><span class="al-icon">'+svg('edit',13)+'</span><span><strong>ฉบับแก้ไข</strong> — ผู้จัดทำแก้ไขแล้วส่งกลับเมื่อ '+fdTime(_lastTurn.performed_at)+
+        (_lastTurn.note?'<div style="margin-top:3px">'+esc(_lastTurn.note)+'</div>':'')+'</span></div>');
+    }
   }
   // Banner: cascade — แสดงเมื่อ step ที่ active ถูก re-activate เพราะ step ถัดไปตีกลับ
   var _curActWf=wf.filter(function(s){return s.status==='active'})[0];
@@ -247,19 +267,26 @@ async function vDet(docId){
   // Primary — action ที่ user ต้องทำตอนนี้
   if(canAct){
     html.push('<button class="btn btn-success sm" data-action="showActModal" data-act="approve" data-id="'+docId+'">'+svg('ok',13)+' อนุมัติ / ลงนาม</button>');
-    html.push('<button class="btn btn-danger sm" data-action="showActModal" data-act="reject" data-id="'+docId+'">'+svg('x',13)+' ส่งคืนแก้ไข</button>');
+    html.push('<button class="btn btn-danger-line sm" data-action="showActModal" data-act="reject" data-id="'+docId+'">'+svg('x',13)+' ส่งคืนแก้ไข</button>');
   }
   if(_canNum){
-    html.push('<button class="btn btn-primary sm" data-action="showNumModal" data-id="'+docId+'">'+svg('pen',13)+(doc.doc_type==='incoming'?' ลงทะเบียนรับ':' ออกเลขหนังสือ')+'</button>');
+    html.push('<button class="btn btn-primary sm" data-action="showNumModal" data-id="'+docId+'">'+svg('pen',13)+(doc.doc_type==='incoming'?' ลงทะเบียนรับ':_reNum?' ประทับเลขเดิม':' ออกเลขหนังสือ')+'</button>');
   }
-  if(doc.status==='rejected'&&doc.created_by===CU.id){
+  if(_rev&&doc.created_by===CU.id&&wf.length>0){
+    // รอบแก้ไข — เลือกได้ว่าจะกลับไปที่ผู้ส่งคืนหรือให้ลงนามใหม่ทั้งหมด (showResubmitModal)
+    html.push('<button class="btn btn-primary sm" data-action="showResubmitModal" data-id="'+docId+'">'+svg('up',13)+' ส่งฉบับแก้ไข</button>');
+  } else if(doc.status==='rejected'&&doc.created_by===CU.id){
     html.push('<button class="btn btn-primary sm" data-action="doReSubmit" data-id="'+docId+'">'+svg('up',13)+' ส่งใหม่อีกครั้ง</button>');
   } else if(doc.status==='draft'&&doc.created_by===CU.id&&wf.length>0){
     html.push('<button class="btn btn-primary sm" data-action="doReSubmit" data-id="'+docId+'">'+svg('up',13)+' ส่งเข้าระบบอีกครั้ง</button>');
   }
-  // ผู้จัดทำดึงกลับเป็นฉบับร่างได้ทุกกรณีที่ยังอยู่ใน workflow (pending) — แม้มีผู้อนุมัติไปแล้วบางขั้น
-  if(doc.status==='pending'&&doc.created_by===CU.id&&wf.length>0){
-    html.push('<button class="btn btn-soft sm" data-action="doRecall" data-id="'+docId+'">'+svg('undo',13)+' ดึงกลับ</button>');
+  // ผู้จัดทำดึงกลับมาแก้ไขได้ระหว่างลงนาม รอออกเลข และออกเลขแล้วแต่เจ้าหน้าที่ยังไม่รับ (canRecallDoc)
+  if(canRecallDoc(doc,wf,_fwdAcceptedEarly)){
+    html.push('<button class="btn btn-soft sm" data-action="doRecall" data-id="'+docId+'">'+svg('undo',13)+' ดึงกลับมาแก้ไข</button>');
+  }
+  // เจ้าหน้าที่ส่งคืนแก้ไขได้แม้กดรับเรื่องไปแล้ว (ระหว่างรอยื่นในระบบมหาวิทยาลัย)
+  if(canStaffReturnDoc(doc)){
+    html.push('<button class="btn btn-danger-line sm" data-action="showDeclineFwdModal" data-id="'+docId+'">'+svg('undo',13)+' ส่งคืนแก้ไข</button>');
   }
   // Secondary
   if(CAN.up(CU.role_code)&&doc.status!=='cancelled'){
@@ -326,8 +353,8 @@ async function vDet(docId){
   var _scell=function(label,val){return '<div class="stat-cell"><span class="stat-label">'+label+'</span><span class="stat-value">'+val+'</span></div>'};
   // โซน 1: ผู้รับ/ผู้ส่ง — พื้นอ่อน 2 คอลัมน์เท่ากัน
   html.push('<div class="detail-parties">');
-  html.push(_scell(_party1[0],'<span class="detail-val-accent">'+esc(_party1[1]||'—')+'</span>'));
-  html.push(_scell(_party2[0],'<span class="detail-val">'+esc(_party2[1]||'—')+'</span>'));
+  html.push(_scell(_party1[0],_party1[1]?'<span class="detail-val-accent">'+esc(_party1[1])+'</span>':'<span class="detail-val-muted">—</span>'));
+  html.push(_scell(_party2[0],_party2[1]?'<span class="detail-val">'+esc(_party2[1])+'</span>':'<span class="detail-val-muted">—</span>'));
   html.push('</div>');
   // โซน 2: เมตาดาต้า — grid 3 คอลัมน์
   html.push('<div class="detail-fields">');
@@ -401,7 +428,7 @@ async function vDet(docId){
         var _ddl=s.deadline_datetime?new Date(s.deadline_datetime):null;
         var _late=_ddl&&(new Date())>_ddl;
         var _ddlStr=_ddl?(_ddl.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})+' '+_ddl.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})):'';
-        html.push('<div class="tl-time text-[#D97706] flex items-center gap-1">'+svg('clock',12)+' กำลังดำเนินการ'+(_ddlStr?' · ครบกำหนด: '+_ddlStr+(_late?' <span class="text-[#DC2626] font-bold"> (เกินกำหนด!)</span>':''):'')+'</div>');
+        html.push('<div class="tl-time '+(_late?'text-[#DC2626] font-semibold':'text-[#D97706]')+'">'+svg('clock',12)+' '+(_late?'เกินกำหนดแล้ว':'กำลังดำเนินการ')+(_ddlStr?' · ครบกำหนด '+_ddlStr:'')+'</div>');
         if(!_ddlStr) html.push('<div class="tl-time text-[#a89e99]">กำหนด '+s.deadline_days+' วัน</div>');
       }
       if(cxl) html.push('<div class="tl-time text-[#a89e99]">'+svg('x',11)+' ยกเลิก — ไม่ต้องดำเนินการ</div>');
@@ -422,6 +449,9 @@ async function vDet(docId){
   var _histIcon=function(action){
     var a=action||'';
     if(a.indexOf('ยกเลิกเอกสาร')>=0)                    return {ic:'x',   bg:'#F5F3F0',cl:'#8c8279'};
+    if(a.indexOf('ดึงเอกสารกลับ')>=0)                   return {ic:'undo',bg:'#FEF3C7',cl:'#D97706'};
+    if(a.indexOf('เลขหนังสือเดิม')>=0)                  return {ic:'pen', bg:'#FFF3EE',cl:'#E83A00'};
+    if(a.indexOf('ฉบับแก้ไข')>=0&&a.indexOf('ฝังลายเซ็น')<0) return {ic:'up',bg:'#DBEAFE',cl:'#2563EB'};
     if(a.indexOf('ยืนยัน')>=0)                          return {ic:'ok',  bg:'#D1FAE5',cl:'#16A34A'};
     if(a.indexOf('อนุมัติ')>=0||a.indexOf('ลงนาม')>=0) return {ic:'ok',  bg:'#D1FAE5',cl:'#16A34A'};
     if(a.indexOf('ออกเลขหนังสือ')>=0)                   return {ic:'pen', bg:'#FFF3EE',cl:'#E83A00'};
@@ -442,7 +472,7 @@ async function vDet(docId){
   var _hidePrefix=['เปิดดูไฟล์','เปลี่ยนสถานะ (Admin)'];
   var _dispHist=hist.filter(function(h){return !(h.action&&_hidePrefix.some(function(p){return h.action.indexOf(p)===0}))});
   if(!_histFullDetail){
-    var _keepKw=['สร้างเอกสาร','ส่งเอกสาร','อนุมัติ','ลงนาม','ส่งคืน','ส่งใหม่','ส่งอีกครั้ง','ออกเลข','ดึงเอกสารกลับ','ยกเลิกเอกสาร','เจ้าหน้าที่รับ','ส่งต่อ','ส่งเข้ากิจการ','ไม่อนุมัติ','ฉบับประทับ','เสร็จสมบูรณ์'];
+    var _keepKw=['สร้างเอกสาร','ส่งเอกสาร','อนุมัติ','ลงนาม','ส่งคืน','ส่งใหม่','ส่งอีกครั้ง','ออกเลข','ดึงเอกสารกลับ','ยกเลิกเอกสาร','เจ้าหน้าที่รับ','ส่งต่อ','ส่งเข้ากิจการ','ไม่อนุมัติ','ฉบับประทับ','เสร็จสมบูรณ์','ฉบับแก้ไข'];
     _dispHist=_dispHist.filter(function(h){
       var a=h.action||'';
       return _keepKw.some(function(k){return a.indexOf(k)>=0});
@@ -451,7 +481,7 @@ async function vDet(docId){
   if(_dispHist.length){
     _dispHist.forEach(function(h,hi){
       var _hi=_histIcon(h.action);
-      var _showNote=h.note&&(_histFullDetail||(h.action&&(h.action.indexOf('ส่งคืน')>=0||h.action.indexOf('ไม่อนุมัติ')>=0||h.action.indexOf('ยกเลิกเอกสาร')>=0)));
+      var _showNote=h.note&&(_histFullDetail||(h.action&&(h.action.indexOf('ส่งคืน')>=0||h.action.indexOf('ไม่อนุมัติ')>=0||h.action.indexOf('ยกเลิกเอกสาร')>=0||h.action.indexOf('ฉบับแก้ไข')>=0)));
       /* hist เรียง performed_at.desc — แถวแรกคือเหตุการณ์ล่าสุด */
       html.push('<div class="htl-item'+(hi===0?' htl-item-latest':'')+'" style="--i:'+hi+'">');
       html.push('<div class="htl-ic" style="background:'+_hi.cl+'">'+svg(_hi.ic,15)+'</div>');
@@ -469,6 +499,8 @@ async function vDet(docId){
   setTimeout(function(){
     var dup=$e('dup');
     if(dup) dup.onchange=function(){detUp(Array.from(dup.files),docId)};
+    var rup=$e('rev-up');
+    if(rup) rup.onchange=function(){var f=rup.files&&rup.files[0];rup.value='';if(f)doRevUpload(docId,f)};
     if(CU.role_code==='ROLE-SYS'){
       loadNotifLog(docId);
       var _np=setInterval(function(){if(!$e('d-notif-list')){clearInterval(_np);return}loadNotifLog(docId)},60000);
@@ -726,23 +758,35 @@ async function doNotifyAccepted(docId){
   if(btn){btn.disabled=false;btn.innerHTML=svg('bell',13)+' แจ้งผู้จัดทำ'}
 }
 
-function showDeclineFwdModal(docId){
+/* เจ้าหน้าที่ส่งคืนแก้ไข — ได้ทั้งก่อนกดรับเรื่อง (completed + รอรับ) และระหว่างยื่นในระบบ (awaiting_submit)
+   หลังรัน 63 ลายเซ็นและเลขหนังสือเดิมอยู่ครบ ผู้จัดทำแก้แล้วส่งกลับมาที่คิวเจ้าหน้าที่ในเลขเดิม
+   ก่อนรัน 63 ใช้ forward_decline เดิม (ล้างขั้นตอน ทุกคนลงนามใหม่ และต้องออกเลขใหม่) */
+async function showDeclineFwdModal(docId){
   var mw=$e('mwrap'); if(!mw)return;
+  var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0]||{};
+  var keep=revisionReady(doc);
+  var during=doc.status==='awaiting_submit';
+  var info=keep
+    ?'<span>เอกสารจะกลับไปให้ผู้จัดทำแก้ไข <strong>ลายเซ็นที่ได้แล้ว'+(isIssuedDocNum(doc)?' และเลขหนังสือ '+esc(doc.doc_number)+' (วันที่เดิม)':'')+'ยังคงใช้ต่อ</strong> — เมื่อผู้จัดทำส่งฉบับแก้ไข เอกสารจะกลับมาที่คิวเจ้าหน้าที่ และระบบจะแจ้งท่านทางอีเมล</span>'
+    :'<span>เอกสารจะถูกส่งคืนผู้จัดทำและต้องเริ่มกระบวนการอนุมัติใหม่ทั้งหมดตั้งแต่ต้น</span>';
+  var restartBox=keep
+    ?'<label class="flex items-start gap-2 mt-3 text-[13px] cursor-pointer"><input type="checkbox" id="decline-fwd-restart" class="mt-1">'+
+      '<span><strong>ต้องให้ลงนามใหม่ทั้งหมด</strong><span class="block text-xs text-[#a89e99]">เลือกเมื่อสิ่งที่ต้องแก้กระทบเนื้อหาที่ผู้ลงนามอนุมัติไปแล้ว — ผู้จัดทำจะส่งกลับมาที่ท่านโดยไม่ผ่านผู้ลงนามไม่ได้</span></span></label>'
+    :'';
   mw.innerHTML=[
     '<div class="mo"><div class="modal">',
-    '<div class="modal-head"><span class="modal-title">'+svg('x',14)+' ไม่อนุมัติ — ส่งคืนให้ดำเนินการใหม่</span>',
+    '<div class="modal-head"><span class="modal-title">'+svg('undo',14)+' '+(during?'ส่งคืนแก้ไข':'ไม่อนุมัติ — ส่งคืนให้แก้ไข')+'</span>',
     '<button class="btn btn-soft sm btn-icon" data-action="closeModal">'+svg('x',14)+'</button></div>',
     '<div class="modal-body">',
-    '<div class="al al-er" style="margin-bottom:10px"><span class="al-icon">'+svg('warn',13)+'</span>',
-    '<span>เอกสารจะถูกส่งคืนผู้จัดทำและต้องเริ่มกระบวนการอนุมัติใหม่ทั้งหมดตั้งแต่ต้น</span></div>',
-    '<div class="al al-wa" style="margin-bottom:14px;font-size:12px"><span class="al-icon">'+svg('info',13)+'</span>',
-    '<span>ผู้จัดทำจะได้รับแจ้งทางอีเมล และต้องแก้ไขเอกสารก่อนส่งใหม่</span></div>',
-    '<div class="fg"><label class="fl">เหตุผลที่ไม่อนุมัติ <span class="req">*</span></label>',
-    '<textarea class="fi" id="decline-fwd-note" rows="3" placeholder="ระบุเหตุผลที่ต้องแก้ไขหรือส่งคืน..."></textarea></div>',
+    '<div class="al '+(keep?'al-wa':'al-er')+'" style="margin-bottom:14px"><span class="al-icon">'+svg('warn',13)+'</span>',
+    info+'</div>',
+    '<div class="fg"><label class="fl">สิ่งที่ต้องแก้ไข <span class="req">*</span></label>',
+    '<textarea class="fi" id="decline-fwd-note" rows="3" placeholder="ระบุให้ชัดว่าต้องแก้ส่วนไหน เช่น งบประมาณหน้า 2 ไม่ตรงกับตาราง..."></textarea></div>',
+    restartBox,
     '</div>',
     '<div class="modal-foot">',
     '<button class="btn btn-soft" data-action="closeModal">ยกเลิก</button>',
-    '<button class="btn btn-danger" data-action="doDeclineFwd" data-id="'+docId+'">'+svg('x',13)+' ยืนยันไม่อนุมัติ</button>',
+    '<button class="btn btn-danger" data-action="doDeclineFwd" data-id="'+docId+'">'+svg('undo',13)+' ส่งคืนผู้จัดทำ</button>',
     '</div></div></div>'
   ].join('');
 }
@@ -750,23 +794,28 @@ function showDeclineFwdModal(docId){
 var _declineFwdBusy=false;
 async function doDeclineFwd(docId){
   if(_declineFwdBusy)return;
+  // อ่านค่าฟอร์มก่อนเปลี่ยน mwrap เป็นสปินเนอร์
   var note=(gv('decline-fwd-note')||'').trim();
-  if(!note){showAlert('กรุณาระบุเหตุผลที่ไม่อนุมัติ','wa');return}
+  var rb=$e('decline-fwd-restart'), restart=!!(rb&&rb.checked);
+  if(!note){showAlert('กรุณาระบุสิ่งที่ต้องแก้ไข','wa');return}
   _declineFwdBusy=true;
   var mw=$e('mwrap');
   if(mw)mw.innerHTML='<div class="mo"><div class="modal"><div class="modal-body text-center py-10"><div class="sp sp-dark w-8 h-8 border-[3px] mx-auto"></div><p class="mt-4 text-[#a89e99]">กำลังดำเนินการ...</p></div></div></div>';
   try{
-    await declineForwardedDoc(docId,note);
+    await declineForwardedDoc(docId,note,restart);
     try{await sendNotifEmail(docId,'reject','rejected',note)}catch(ne){console.warn('Notify failed:',ne)}
     if(mw)mw.innerHTML='';
     var _a=$e('dal');
-    if(_a)_a.innerHTML=alrtH('ok','ส่งคืนเรียบร้อย ผู้จัดทำจะได้รับแจ้งให้แก้ไขและส่งใหม่');
+    if(_a)_a.innerHTML=alrtH('ok','ส่งคืนเรียบร้อย ผู้จัดทำจะได้รับแจ้งให้แก้ไข — เมื่อส่งฉบับแก้ไข ระบบจะแจ้งท่าน');
     _declineFwdBusy=false;
     setTimeout(function(){nav('docs')},1200);
   }catch(e){
     _declineFwdBusy=false;
     if(mw)mw.innerHTML='';
-    showAlert('เกิดข้อผิดพลาด: '+e.message,'er');
+    var em=String(e&&e.message||e);
+    showAlert(/not the holder/.test(em)?'ส่งคืนไม่ได้: เอกสารนี้อยู่กับเจ้าหน้าที่ท่านอื่น'
+      :/document not returnable|already accepted/.test(em)?'ส่งคืนไม่ได้: สถานะเอกสารเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่'
+      :'เกิดข้อผิดพลาด: '+em,'er');
   }
 }
 
@@ -821,6 +870,12 @@ async function doAct(action,docId){
   if(action==='reject'&&!revSection){showAlert('กรุณาเลือกส่วนที่ต้องแก้ไข','wa');_actBusy=false;return}
   var fullNote=revSection?(revSection+(note?' — '+note:'')):(note||'');
   note=fullNote;
+  // อ่านค่าจากหน้าต่างตีกลับให้ครบก่อนเปลี่ยน mwrap เป็นสปินเนอร์ — เดิมอ่าน #rej-file หลังจากนั้น
+  // จึงได้ null ทุกครั้ง ไฟล์วงแก้ไขที่แนบไม่เคยถูกอัปโหลดเลย
+  var _rejFileEl=action==='reject'?$e('rej-file'):null;
+  var _rejUpFile=_rejFileEl&&_rejFileEl.files&&_rejFileEl.files.length?_rejFileEl.files[0]:null;
+  var _rrEl=action==='reject'?$e('rej-restart'):null;
+  var _rejRestart=!!(_rrEl&&_rrEl.checked);
   // Capture signature before closing modal
   var sigSrc=action==='approve'?getActSigSrc():null;
   var docs=await dg('documents','?id=eq.'+docId); var doc=docs[0]; if(!doc){_actBusy=false;return}
@@ -912,10 +967,15 @@ async function doAct(action,docId){
         }
       }catch(_pae){console.warn('Prior-approver lookup failed:',_pae)}
     }
-    var _rejFile=$e('rej-file');
-    if(_rejFile&&_rejFile.files&&_rejFile.files.length){
+    // รอบแก้ไข (63): จดว่าใครตีกลับ ที่ขั้นไหน และบังคับลงนามใหม่หรือไม่ — ใช้ตอนผู้จัดทำส่งฉบับแก้ไข
+    // DB ที่ยังไม่รัน 63 ไม่มีฟังก์ชันนี้ → ข้ามเงียบ ๆ (ส่งใหม่ = ลงนามใหม่ทั้งหมดแบบเดิม)
+    if(revisionReady(doc)){
+      try{await drpc('mark_revision',{p_doc:docId,p_restart:_rejRestart})}
+      catch(_mre){if(!rpcFnMissing(_mre)) console.warn('mark_revision failed:',_mre)}
+    }
+    if(_rejUpFile){
       try{
-        var _rf=_rejFile.files[0];
+        var _rf=_rejUpFile;
         var _rvEx=await dg('document_files','?document_id=eq.'+safeId(docId)+'&select=version&order=version.desc&limit=1');
         var _rvNext=(_rvEx.length&&_rvEx[0].version?_rvEx[0].version:0)+1;
         var _rfSafe=_rf.name.replace(/[^a-zA-Z0-9._-]/g,'_');
@@ -990,13 +1050,17 @@ async function doAct(action,docId){
             _pg.drawImage(emb,{x:_sx+_fit.ox,y:_sy+_fit.oy,width:_fit.dw,height:_fit.dh});
           }
           var newBytes=await pdfDoc.save();
-          var _newVer=(signedRow?(signedRow.version||1):(sourceFile.version||1))+1;
+          /* เซ็นทับแถว [ลงนาม] เดิมเฉพาะเมื่อไฟล์ที่เซ็นคือแถวนั้นเอง — ถ้าไฟล์ใหม่สุดในกลุ่มเป็นฉบับแก้ไข
+             ที่อัปโหลดหลังจากนั้น (รอบแก้ไข: [แก้ไข] จากตัวแก้ไข PDF หรือ "อัปโหลดฉบับแก้ไข") ให้สร้างแถว
+             [ลงนาม] ใหม่แทน ฉบับลงนามก่อนถูกส่งคืนจะได้ยังอยู่ในประวัติไฟล์ ไม่ถูกลบทิ้ง */
+          var _patchSigned=!!(signedRow&&sourceFile.id===signedRow.id);
+          var _newVer=Math.max(signedRow?(signedRow.version||1):0,sourceFile.version||1)+1;
           var stablePath=_signedStablePath(docId,baseName,_newVer);
           var newBlob=new Blob([newBytes],{type:'application/pdf'});
-          var oldPath=signedRow?signedRow.file_path:null;
+          var oldPath=_patchSigned?signedRow.file_path:null;
           await upFile(stablePath,newBlob);
           _invalidateFileUrl(oldPath); // ทิ้ง signed URL เดิมใน _furlCache กันหน้าอื่นในแท็บนี้เปิดฉบับก่อนเซ็น
-          if(signedRow){
+          if(_patchSigned){
             // uploaded_at ต้องขยับทุกครั้งที่เซ็นทับ — คอลัมน์นี้ default now() ตอน insert เท่านั้น ไม่มี trigger
             // ถ้าไม่เซ็ต แถวฉบับลงนามจะค้างเวลาของ "การเซ็นครั้งแรก" ตลอด แล้วไฟล์ที่อัปทีหลัง
             // (เช่น [แก้ไข] จากตัวแก้ไข PDF) จะกลายเป็นฉบับใหม่สุดในกลุ่ม → ผู้เซ็นคนถัดไปเซ็นทับฉบับเปล่า
@@ -1006,7 +1070,7 @@ async function doAct(action,docId){
           }else{
             await dp('document_files',{document_id:docId,file_name:'[ลงนาม] '+baseName,file_path:stablePath,file_size:newBlob.size,file_type:'application/pdf',uploaded_by:CU.id,version:_newVer});
           }
-          await dp('document_history',{document_id:docId,action:'ฝังลายเซ็นในเอกสาร'+(_marks.length>1?' ('+_marks.length+' จุด)':'')+(signedRow?' (ซ้อนทับฉบับเดิม)':''),performed_by:CU.id})
+          await dp('document_history',{document_id:docId,action:'ฝังลายเซ็นในเอกสาร'+(_marks.length>1?' ('+_marks.length+' จุด)':'')+(_patchSigned?' (ซ้อนทับฉบับเดิม)':signedRow?' (ฉบับแก้ไข)':''),performed_by:CU.id})
         }
       }
     } catch(sigErr){
@@ -1071,24 +1135,296 @@ async function _doReSubmitConfirmed(docId){
   }
 }
 
+/* ══ รอบแก้ไข: ส่งคืน → แก้ไข → ส่งฉบับแก้ไขในเลขเดิม (supabase/63_revision_resubmit.sql) ══ */
+
+/* ข้อความ "ใครส่งคืน จากไหน ทำไม" — ใช้ทั้งแผงในหน้ารายละเอียดและหน้าต่างส่งฉบับแก้ไข */
+function _revWhere(doc,rev,hist,aMap){
+  var who=rev.by&&aMap&&aMap[rev.by]?aMap[rev.by].full_name:'';
+  var o={who:who,title:'',note:''};
+  if(rev.from==='recall'){
+    o.title='ผู้จัดทำดึงกลับมาแก้ไข';
+  }else if(rev.from==='staff'){
+    o.title='เจ้าหน้าที่ส่งคืนแก้ไข'+(who?' — '+who:'');
+    var h=(hist||[]).filter(function(x){return (x.action||'').indexOf('ไม่อนุมัติ — ส่งคืน')===0})[0];
+    if(h&&h.note) o.note=h.note;
+  }else{
+    var rs=rev.rejStep;
+    o.title='ส่งคืนจากขั้นตอน “'+(rs?rs.step_name:'—')+'”'+(who?' — '+who:'');
+    if(rs&&rs.note) o.note=rs.note;   // doAct เก็บ "ส่วนที่ต้องแก้ — รายละเอียด" ไว้ใน note แล้ว
+  }
+  return o;
+}
+
+/* ไฟล์ PDF ที่จะถูกลงนาม/ประทับเลขต่อ และแก้ไขหลังถูกส่งคืนแล้วหรือยัง */
+function _revFileState(files,rev){
+  var pdfs=(files||[]).filter(function(f){return String(f.file_type||'').indexOf('pdf')>=0||/\.pdf$/i.test(f.file_name||'')});
+  var sp=_signPdfWorkingCopy(pdfs);
+  var w=sp&&sp.working;
+  var fresh=!!(w&&rev&&rev.at&&w.uploaded_at&&new Date(w.uploaded_at)>new Date(rev.at));
+  return {sp:sp,working:w,fresh:fresh,hasPdf:!!pdfs.length,signed:!!(w&&_isSignedFile(w))};
+}
+
+function _rRevisionPanel(doc,rev,wf,files,hist,aMap){
+  var wh=_revWhere(doc,rev,hist,aMap);
+  var when=rev.at?' · '+fdTime(rev.at):'';
+  var noteHtml=wh.note?'<div class="rev-note">“'+esc(wh.note)+'”</div>':'';
+  if(doc.created_by!==CU.id){
+    var mine=rev.by&&rev.by===CU.id;
+    return '<div class="al al-wa"><span class="al-icon">'+svg('undo',13)+'</span><div>'+
+      '<strong>อยู่ระหว่างผู้จัดทำแก้ไข</strong> — '+esc(wh.title)+when+noteHtml+
+      (mine?'<div style="margin-top:4px">เมื่อผู้จัดทำส่งฉบับแก้ไข ระบบจะแจ้งท่านทางอีเมล</div>':'')+
+      '</div></div>';
+  }
+  var fs=_revFileState(files,rev);
+  var fileLine;
+  if(!fs.hasPdf) fileLine='<span class="rev-file-warn">ยังไม่มีไฟล์ PDF — อัปโหลดฉบับแก้ไขก่อนส่ง</span>';
+  else if(!fs.working) fileLine='<span class="rev-file-warn">ไฟล์ PDF อยู่ในคลังเอกสาร — อัปโหลดฉบับแก้ไขเพื่อใช้ลงนามต่อ</span>';
+  else fileLine='ไฟล์ที่จะใช้ต่อ: <strong>'+esc(_fileBaseName(fs.working))+'</strong> '+
+    (fs.fresh?'<span class="badge b-completed">'+svg('ok',10)+' แก้แล้ว '+fdTime(fs.working.uploaded_at)+'</span>'
+             :'<span class="badge badge-muted">ยังเป็นฉบับก่อนส่งคืน</span>');
+  var editBtn='';
+  if(fs.working&&fs.signed){
+    editBtn='<button class="btn btn-soft sm" data-action="openEditor" data-path="'+esc(fs.working.file_path)+'" data-name="'+esc(fs.sp.baseName)+'" data-fid="'+fs.working.id+'" data-did="'+doc.id+'">'+svg('edit',13)+' แก้บนไฟล์ที่ลงนามแล้ว</button>';
+  }
+  var backTo=rev.resume===0?'ขั้นออกเลขหนังสือ':(rev.resumeStep?(' “'+esc(rev.resumeStep.step_name)+'”'):'ผู้ส่งคืน');
+  return '<div class="al al-wa rev-panel"><span class="al-icon">'+svg('undo',13)+'</span><div>'+
+    '<strong>เอกสารถูกส่งกลับมาให้แก้ไข</strong> — '+esc(wh.title)+when+noteHtml+
+    (rev.restartRequired?'<div class="rev-flag">'+svg('warn',12)+' ผู้ส่งคืนกำหนดให้ทุกคนลงนามใหม่หลังแก้ไข</div>':'')+
+    (rev.issued?'<div class="rev-flag">'+svg('pen',12)+' ใช้เลขหนังสือเดิม <strong>'+esc(doc.doc_number)+'</strong> ต่อ ไม่ต้องออกเลขใหม่</div>':'')+
+    '<ol class="rev-steps">'+
+      '<li><strong>แก้ไฟล์เอกสาร</strong> <span class="rev-file">'+fileLine+'</span>'+
+        '<div class="rev-actions">'+
+          '<button class="btn btn-soft sm" data-action="revUp">'+svg('up',13)+' อัปโหลดฉบับแก้ไข (PDF)</button>'+editBtn+
+          '<button class="btn btn-soft sm" data-action="nav" data-view="edit" data-id="'+doc.id+'">'+svg('doc',13)+' แก้ข้อมูลเอกสาร</button>'+
+        '</div>'+
+        '<div class="rev-hint">'+
+          (rev.canResume
+            ?(editBtn?'<strong>แก้บนไฟล์ที่ลงนามแล้ว</strong> ลายเซ็นเดิมยังอยู่ ส่งกลับไปที่'+backTo+'ได้เลย · ':'')+
+              '<strong>อัปโหลดไฟล์ใหม่ทั้งไฟล์</strong> ไฟล์ใหม่ไม่มีลายเซ็นเดิม ทุกคนต้องลงนามใหม่'
+            :'ฉบับแก้ไขต้องผ่านการลงนามใหม่ตั้งแต่ขั้นที่ 2'+(rev.restartRequired?' ตามที่ผู้ส่งคืนกำหนด':'')+
+              ' — อัปโหลดเป็น PDF ระบบจะใช้ไฟล์นี้ให้ทุกคนลงนาม'+(rev.issued?' แล้วประทับเลขเดิม':''))+
+        '</div>'+
+        '<input type="file" id="rev-up" class="hidden" accept=".pdf,application/pdf">'+
+      '</li>'+
+      '<li><strong>กด “ส่งฉบับแก้ไข”</strong> ที่ด้านบน'+(rev.canResume?' แล้วเลือกว่าจะส่งกลับไปที่'+backTo+' หรือให้ลงนามใหม่ทั้งหมด':'')+
+        (rev.from==='recall'?'':' — ระบบแจ้ง'+(wh.who?esc(wh.who):'ผู้ส่งคืน')+'ว่าแก้ไขแล้ว')+'</li>'+
+    '</ol>'+
+    '</div></div>';
+}
+
+/* อัปโหลดฉบับแก้ไข — ตั้งชื่อเป็น "[แก้ไข] <ชื่อไฟล์หลัก>" ให้เข้ากลุ่มเดียวกับไฟล์ที่ลงนามอยู่
+   _signPdfWorkingCopy() จึงหยิบฉบับนี้ไปลงนาม/ประทับเลขต่อ (ใหม่สุดในกลุ่ม) และหน้าไฟล์แนบแสดงเป็นฉบับปัจจุบัน
+   — ปุ่ม "อัปโหลด" ปกติไม่รับไฟล์ชื่อซ้ำ ผู้ใช้จึงเคยเปลี่ยนชื่อไฟล์ก่อนอัป แล้วระบบยังลงนามบนไฟล์เก่า */
+var _revUpBusy=false;
+async function doRevUpload(docId,file){
+  if(_revUpBusy||!file) return;
+  var a=$e('dal');
+  var isPdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
+  if(!isPdf){showAlert('ฉบับแก้ไขต้องเป็นไฟล์ PDF — ไฟล์ Word ให้บันทึกเป็น PDF ก่อน','wa');return}
+  var max=(SETT.max_file_size_mb||10)*1024*1024;
+  if(file.size>max){showAlert('ไฟล์ใหญ่เกิน '+(SETT.max_file_size_mb||10)+' MB ('+fsz(file.size)+')','wa');return}
+  _revUpBusy=true;
+  if(a) a.innerHTML='<div class="al al-busy"><span class="sp sp-dark"></span><span> กำลังอัปโหลดฉบับแก้ไข: '+esc(file.name)+'</span></div>';
+  try{
+    var pdfs=await dg('document_files','?document_id=eq.'+safeId(docId)+'&file_type=like.application%2Fpdf');
+    if(!Array.isArray(pdfs)) pdfs=[];
+    var sp=_signPdfWorkingCopy(pdfs);
+    var base=sp?sp.baseName:file.name;
+    var grp=pdfs.filter(function(f){return _signFileBaseName(f)===base});
+    var ver=grp.reduce(function(m,f){return Math.max(m,f.version||1)},0)+1;
+    var path='revised_'+Date.now()+'_'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+    await upFile(path,file);
+    await dp('document_files',{document_id:docId,file_name:'[แก้ไข] '+base,file_path:path,file_size:file.size,file_type:'application/pdf',uploaded_by:CU.id,version:ver});
+    await dp('document_history',{document_id:docId,action:'อัปโหลดฉบับแก้ไข: '+file.name,performed_by:CU.id,note:'ใช้แทน '+base+' ในการลงนามต่อ'});
+    _revUpBusy=false;
+    nav('det',docId).then(function(){var b=$e('dal');if(b)b.innerHTML=alrtH('ok','อัปโหลดฉบับแก้ไขแล้ว — ตรวจไฟล์ แล้วกด “ส่งฉบับแก้ไข”')}).catch(function(){});
+  }catch(e){
+    _revUpBusy=false;
+    if(a) a.innerHTML=alrtH('er','อัปโหลดฉบับแก้ไขไม่สำเร็จ: '+esc(e.message||String(e)));
+  }
+}
+
+/* หน้าต่างส่งฉบับแก้ไข — ผู้จัดทำเลือกเองว่าจะกลับไปที่ผู้ส่งคืน (ลายเซ็นเดิมคงอยู่) หรือให้ลงนามใหม่ทั้งหมด
+   ไม่เลือกให้ล่วงหน้าเมื่อเลือกได้ทั้งสองทาง: ถ้าอัปไฟล์ใหม่ทั้งไฟล์แต่เลือกกลับไปที่ผู้ส่งคืน
+   ฉบับสุดท้ายจะขาดลายเซ็นของคนก่อนหน้า — ต้องให้ผู้จัดทำตัดสินจากวิธีที่ตัวเองแก้จริง */
+var _rsbCtx=null;
+async function showResubmitModal(docId){
+  var mw=$e('mwrap'); if(!mw) return;
+  var rs=await Promise.all([
+    dg('documents','?id=eq.'+safeId(docId)),
+    dg('workflow_steps','?document_id=eq.'+safeId(docId)+'&order=step_number'),
+    dg('document_files','?document_id=eq.'+safeId(docId)),
+    dg('document_history','?document_id=eq.'+safeId(docId)+'&order=performed_at.desc&limit=30')
+  ]);
+  var doc=(rs[0]||[])[0], wf=Array.isArray(rs[1])?rs[1]:[], files=Array.isArray(rs[2])?rs[2]:[], hist=Array.isArray(rs[3])?rs[3]:[];
+  if(!doc||doc.created_by!==CU.id||['draft','rejected'].indexOf(doc.status)<0){
+    showAlert('ส่งฉบับแก้ไขไม่ได้: สถานะเอกสารเปลี่ยนไปแล้ว','wa');nav('det',docId);return;
+  }
+  var rev=revisionInfo(doc,wf);
+  if(!rev) return doReSubmit(docId);   // ฉบับร่างธรรมดา → ส่งเข้าระบบแบบเดิม
+  var ids=[rev.by,rev.resumeStep&&rev.resumeStep.assigned_to].filter(Boolean);
+  var um={};
+  if(ids.length){
+    var us=await dg('user_directory','?id=in.('+ids.map(safeId).join(',')+')&select=id,full_name');
+    (Array.isArray(us)?us:[]).forEach(function(u){um[u.id]=u});
+  }
+  var wh=_revWhere(doc,rev,hist,um);
+  var fs=_revFileState(files,rev);
+  _rsbCtx={by:rev.by,from:rev.from,resume:rev.resume};
+
+  var resumeTitle, resumeDesc;
+  if(rev.resume===0){
+    resumeTitle='ลายเซ็นครบแล้ว — '+(rev.issued?'ประทับเลขเดิม '+esc(doc.doc_number):'ไปขั้นออกเลขหนังสือ')+' แล้วส่งเข้าคิวเจ้าหน้าที่';
+    resumeDesc='ไม่ต้องมีใครลงนามซ้ำ · เลือกข้อนี้เมื่อแก้บนไฟล์ที่ลงนามแล้ว (ลายเซ็นทุกคนยังอยู่ในไฟล์)';
+  }else{
+    var rsName=rev.resumeStep&&um[rev.resumeStep.assigned_to]?um[rev.resumeStep.assigned_to].full_name:'';
+    resumeTitle='ส่งกลับไปที่ “'+esc(rev.resumeStep?rev.resumeStep.step_name:'')+'”'+(rsName?' ('+esc(rsName)+')':'');
+    resumeDesc='ผู้ที่ลงนามแล้ว '+rev.signedCount+' คนไม่ต้องลงนามซ้ำ · เลือกข้อนี้เมื่อแก้บนไฟล์ที่ลงนามแล้ว (ลายเซ็นเดิมยังอยู่ในไฟล์)';
+  }
+  /* ไฟล์ล่าสุดมาจาก "อัปโหลดฉบับแก้ไข" (ไม่ใช่ตัวแก้ไข PDF บนไฟล์ที่ลงนามแล้ว) — ส่วนใหญ่คือไฟล์ใหม่ทั้งไฟล์
+     ที่ไม่มีลายเซ็นเดิม ถ้ายังเลือกกลับไปต่อ ฉบับสุดท้ายจะขาดลายเซ็นคนก่อนหน้า จึงเตือนในตัวเลือกนั้นเอง
+     (ไม่ห้าม — ผู้ใช้อาจแก้ไฟล์ที่ลงนามแล้วในโปรแกรมอื่นแล้วอัปกลับมา ลายเซ็นยังอยู่ครบ) */
+  if(rev.canResume&&fs.fresh&&/^revised_/.test((fs.working&&fs.working.file_path)||'')){
+    resumeDesc+='<span class="rsb-opt-warn">'+svg('warn',11)+' ไฟล์ล่าสุดเป็นไฟล์ที่อัปโหลดใหม่ — เลือกข้อนี้เฉพาะเมื่อไฟล์นั้นมีลายเซ็นเดิมครบทุกคน</span>';
+  }
+  var showResume=rev.canResume||(rev.restartRequired&&rev.resume!==null);
+  var resumeOpt=showResume?
+    '<label class="rsb-opt'+(rev.canResume?'':' rsb-opt-off')+'">'+
+      '<input type="radio" name="rsb-mode" value="resume" onchange="_rsbPick()"'+(rev.canResume?'':' disabled')+'>'+
+      '<span><span class="rsb-opt-title">'+resumeTitle+'</span>'+
+      '<span class="rsb-opt-desc">'+(rev.canResume?resumeDesc:'เลือกไม่ได้ — ผู้ส่งคืนกำหนดให้ทุกคนลงนามใหม่')+'</span></span></label>':'';
+  var restartOpt=
+    '<label class="rsb-opt">'+
+      '<input type="radio" name="rsb-mode" value="restart" onchange="_rsbPick()"'+(rev.canResume?'':' checked')+'>'+
+      '<span><span class="rsb-opt-title">ให้ลงนามใหม่ทั้งหมดตั้งแต่ขั้นที่ 2</span>'+
+      '<span class="rsb-opt-desc">เลือกข้อนี้เมื่ออัปโหลดไฟล์ใหม่ทั้งไฟล์ — ทุกคนลงนามบนฉบับแก้ไข'+(rev.issued?' แล้วประทับเลขเดิม '+esc(doc.doc_number):'')+'</span></span></label>';
+  var fileWarn='';
+  if(!fs.hasPdf||!fs.working) fileWarn='<div class="al al-er al-sm"><span class="al-icon">'+svg('warn',12)+'</span><span>ยังไม่มีไฟล์ PDF ที่ใช้ลงนามต่อได้ — ปิดหน้าต่างนี้แล้วกด “อัปโหลดฉบับแก้ไข” ก่อน</span></div>';
+  else if(!fs.fresh&&rev.from!=='recall') fileWarn='<div class="al al-wa al-sm"><span class="al-icon">'+svg('warn',12)+'</span><span>ยังไม่ได้อัปโหลดหรือแก้ไฟล์หลังถูกส่งคืน — ไฟล์ที่จะใช้ต่อยังเป็นฉบับเดิม ('+esc(_fileBaseName(fs.working))+')</span></div>';
+  mw.innerHTML=[
+    '<div class="mo"><div class="modal" style="max-width:560px">',
+    '<div class="modal-head"><span class="modal-title">'+svg('up',14)+' ส่งฉบับแก้ไข</span>',
+    '<button class="btn btn-soft sm btn-icon" data-action="closeModal">'+svg('x',14)+'</button></div>',
+    '<div class="modal-body">',
+    '<div class="rsb-from">'+svg('undo',12)+' '+esc(wh.title)+(wh.note?'<div class="rev-note">“'+esc(wh.note)+'”</div>':'')+'</div>',
+    fileWarn,
+    '<div class="fl" style="margin:12px 0 8px">ส่งฉบับแก้ไขต่ออย่างไร <span class="req">*</span></div>',
+    resumeOpt+restartOpt,
+    '<div class="fg" style="margin-top:14px"><label class="fl">สิ่งที่แก้ไข'+(wh.who?' (แจ้ง '+esc(wh.who)+')':'')+'</label>',
+    '<textarea class="fi" id="rsb-note" rows="2" placeholder="เช่น แก้ชื่อโครงการในย่อหน้าแรก และวันที่จัดกิจกรรม"></textarea></div>',
+    '</div>',
+    '<div class="modal-foot">',
+    '<button class="btn btn-soft" data-action="closeModal">ยกเลิก</button>',
+    '<button class="btn btn-primary" id="rsb-go" data-action="doResubmitRevision" data-id="'+docId+'"'+(rev.canResume||!fs.working?' disabled':'')+'>'+svg('up',13)+' ส่งฉบับแก้ไข</button>',
+    '</div></div></div>'
+  ].join('');
+  _rsbPick();
+}
+function _rsbPick(){
+  var b=$e('rsb-go'); if(!b) return;
+  b.disabled=!document.querySelector('input[name="rsb-mode"]:checked');
+}
+
+var _rsbBusy=false;
+async function doResubmitRevision(docId){
+  if(_rsbBusy) return;
+  var m=document.querySelector('input[name="rsb-mode"]:checked');
+  if(!m){showAlert('กรุณาเลือกว่าจะส่งฉบับแก้ไขต่ออย่างไร','wa');return}
+  // อ่านค่าฟอร์มก่อนเปลี่ยน mwrap เป็นสปินเนอร์ (ดู showConfirm ใน CLAUDE.md)
+  var mode=m.value, note=(gv('rsb-note')||'').trim(), ctx=_rsbCtx||{};
+  _rsbBusy=true;
+  var mw=$e('mwrap');
+  if(mw) mw.innerHTML='<div class="mo"><div class="modal"><div class="modal-body text-center py-10"><div class="sp sp-dark w-8 h-8 border-[3px] mx-auto"></div><p class="mt-4 text-[#a89e99]">กำลังส่งฉบับแก้ไข...</p></div></div></div>';
+  try{
+    var res=await resubmitRevision(docId,mode,note);
+    var told=false;
+    try{told=await _notifyRevisionResubmitted(docId,res,note,ctx)}catch(ne){console.warn('Revision notify failed:',ne)}
+    if(mw) mw.innerHTML='';
+    var msg=res.status==='numbering'
+      ?'ส่งฉบับแก้ไขแล้ว — ลายเซ็นครบ กด “'+(res.mode==='resume'?'ประทับเลขเดิม':'ออกเลขหนังสือ')+'” เพื่อส่งเข้าคิวเจ้าหน้าที่'
+      :res.mode==='resume'?'ส่งฉบับแก้ไขกลับไปที่ผู้ส่งคืนแล้ว — ผู้ที่ลงนามแล้วไม่ต้องลงนามซ้ำ'
+      :'ส่งฉบับแก้ไขแล้ว — เริ่มลงนามใหม่ตั้งแต่ขั้นที่ 2';
+    if(told) msg+=' · แจ้งผู้ส่งคืนแล้ว';
+    nav('det',docId).then(function(){var a=$e('dal');if(a)a.innerHTML=alrtH('ok',msg)}).catch(function(){});
+  }catch(e){
+    if(mw) mw.innerHTML='';
+    var em=String(e&&e.message||e);
+    var th=/restart required/.test(em)?'ผู้ส่งคืนกำหนดให้ทุกคนลงนามใหม่ — กรุณาเลือก “ให้ลงนามใหม่ทั้งหมด”'
+      :/earlier steps not signed|no resume point/.test(em)?'ส่งกลับไปที่ผู้ส่งคืนไม่ได้ เพราะขั้นตอนก่อนหน้าลงนามไม่ครบ (อาจแก้รายชื่อผู้ลงนามไปแล้ว) — กรุณาเลือก “ให้ลงนามใหม่ทั้งหมด”'
+      :/not in revision|only creator/.test(em)?'ส่งฉบับแก้ไขไม่ได้: สถานะเอกสารเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่'
+      :'ส่งฉบับแก้ไขไม่สำเร็จ: '+em;
+    showAlert(th,'er');
+  }finally{
+    _rsbBusy=false;
+  }
+}
+
+/* แจ้งเตือนหลังส่งฉบับแก้ไข
+   - เอกสารกลับเข้าขั้นลงนาม → แจ้ง "ถึงคิว" ผู้ถือขั้นที่เปิด (อีเมล + LINE) ระบุว่าเป็นฉบับแก้ไขพร้อมสิ่งที่แก้
+   - ผู้ส่งคืนได้อีเมลแจ้งกลับเสมอ เว้นแต่เอกสารกลับไปถึงคิวเขาเอง (ได้แจ้งถึงคิวข้างบนแล้ว) หรือเป็นผู้จัดทำเอง (ดึงกลับ)
+   - กลับไปขั้นออกเลข = คิวของผู้จัดทำเอง (คนที่กดอยู่) ไม่ต้องแจ้ง · คืน true ถ้าแจ้งผู้ส่งคืนสำเร็จ */
+async function _notifyRevisionResubmitted(docId,res,note,ctx){
+  var by=res.returned_by||ctx.by||null;
+  var act=null;
+  if(res.status==='pending'){
+    try{await sendNotifEmail(docId,'resubmit','pending',note,{revised:true})}catch(e){console.warn('Turn notify failed:',e)}
+    var st=await dg('workflow_steps','?document_id=eq.'+safeId(docId)+'&status=eq.active&order=step_number&limit=1');
+    act=Array.isArray(st)?st[0]:null;
+  }else if(res.status==='numbering'&&by===null){
+    return false;
+  }
+  if(!by||by===CU.id) return false;
+  if(act&&act.assigned_to===by) return true;   // กลับไปถึงคิวผู้ส่งคืน — แจ้งถึงคิวไปแล้ว
+  var nextText=res.status==='numbering'
+    ?'ลายเซ็นครบแล้ว — ผู้จัดทำกำลังประทับเลขหนังสือและจะส่งเข้าคิวเจ้าหน้าที่อีกครั้ง'
+    :res.mode==='restart'?'เริ่มลงนามใหม่ทั้งหมด'+(act?' — ขณะนี้อยู่ที่ขั้นตอน “'+act.step_name+'”':'')+' · เมื่อถึงคิวท่านจะได้รับแจ้งอีกครั้ง'
+    :(act?'ขณะนี้อยู่ที่ขั้นตอน “'+act.step_name+'”':'กลับเข้าขั้นตอนลงนาม');
+  return await sendRevisedNotice(docId,by,{note:note,nextText:nextText,status:res.status});
+}
+
 var _recallBusy=false;
-/* ── RECALL — ผู้จัดทำดึงกลับเป็นฉบับร่างได้ทุกกรณี (แม้มีผู้อนุมัติไปแล้ว) ── */
-function doRecall(docId){
+/* ── RECALL — ผู้จัดทำดึงเอกสารกลับมาแก้ไข ──
+   ก่อนรัน 63: ดึงได้เฉพาะตอนรอลงนาม และล้างขั้นตอนทั้งหมด (ทุกคนลงนามใหม่)
+   หลังรัน 63 (recall_for_revision): ลายเซ็นที่ได้แล้วอยู่ครบ ดึงได้ตั้งแต่รอลงนาม รอออกเลข
+   จนถึงหลังออกเลขแต่เจ้าหน้าที่ยังไม่กดรับเรื่อง (เลขเดิมคงอยู่) — ตอนส่งฉบับแก้ไขค่อยเลือกว่าจะให้ลงนามใหม่หรือไม่ */
+async function _recallAcceptedNow(doc){
+  if(!doc||doc.status!=='completed') return false;
+  if(doc.accepted_at&&acceptIsCurrent(doc.accepted_at,doc.forwarded_at)) return true;
+  var h=await dg('document_history','?document_id=eq.'+safeId(doc.id)+'&action=eq.'+encodeURIComponent('เจ้าหน้าที่รับเอกสาร')+'&order=performed_at.desc&limit=1');
+  return Array.isArray(h)&&!!h[0]&&acceptIsCurrent(h[0].performed_at,doc.forwarded_at);
+}
+async function doRecall(docId){
   if(_recallBusy)return;
+  var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0]||{};
+  var keep=revisionReady(doc);
+  var msg;
+  if(!keep){
+    msg='เอกสารจะกลับเป็นฉบับร่างและรีเซ็ตขั้นตอนอนุมัติทั้งหมด ผู้ที่เคยอนุมัติหรือถืองานอยู่จะไม่เห็นงานนี้จนกว่าจะส่งเข้าระบบอีกครั้ง';
+  }else if(doc.status==='numbering'){
+    msg='เอกสารจะกลับมาให้ท่านแก้ไขก่อนออกเลข — ลายเซ็นที่ได้แล้วยังอยู่ครบ เมื่อแก้เสร็จกด “ส่งฉบับแก้ไข” แล้วเลือกได้ว่าจะไปออกเลขต่อเลย หรือให้ลงนามใหม่ทั้งหมด';
+  }else if(doc.status==='completed'){
+    msg='เอกสารจะถูกดึงออกจากคิวเจ้าหน้าที่กลับมาให้ท่านแก้ไข — เลขหนังสือ '+(doc.doc_number||'')+' และวันที่เดิมยังคงใช้ต่อ ลายเซ็นที่ได้แล้วยังอยู่ครบ เมื่อแก้เสร็จกด “ส่งฉบับแก้ไข”';
+  }else{
+    msg='เอกสารจะกลับมาให้ท่านแก้ไข ผู้ที่ถืองานอยู่จะไม่เห็นงานนี้จนกว่าจะส่งฉบับแก้ไข — ผู้ที่ลงนามไปแล้วไม่ต้องลงนามซ้ำ ถ้าท่านแก้บนไฟล์ที่ลงนามแล้ว (เลือกตอนส่งฉบับแก้ไข)';
+  }
   showConfirm(
-    'ดึงเอกสารกลับ?',
-    'เอกสารจะกลับเป็นฉบับร่างและรีเซ็ตขั้นตอนอนุมัติทั้งหมด ผู้ที่เคยอนุมัติหรือถืองานอยู่จะไม่เห็นงานนี้จนกว่าจะส่งเข้าระบบอีกครั้ง',
+    'ดึงเอกสารกลับมาแก้ไข?',
+    msg,
     function(){_doRecallConfirmed(docId);},
-    {confirmLabel:'ดึงกลับ',confirmClass:'btn-danger',icon:'undo',iconBg:'#FFFBEB',iconColor:'#D97706'}
+    {confirmLabel:'ดึงกลับมาแก้ไข',confirmClass:'btn-danger',icon:'undo',iconBg:'#FFFBEB',iconColor:'#D97706'}
   );
 }
 async function _doRecallConfirmed(docId){
   if(_recallBusy)return;
   _recallBusy=true;
   try{
+    // อ่านสถานะสด ๆ อีกรอบ — ระหว่างหน้าเปิดค้าง อาจมีคนอนุมัติ/ออกเลข/เจ้าหน้าที่กดรับไปแล้ว
     var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0];
-    if(!doc||doc.status!=='pending'||doc.created_by!==CU.id){
-      showAlert('ดึงกลับไม่ได้: สถานะเอกสารเปลี่ยนไปแล้ว','wa');_recallBusy=false;nav('det',docId);return
+    var wf=doc?await dg('workflow_steps','?document_id=eq.'+safeId(docId)+'&order=step_number'):[];
+    var acc=doc?await _recallAcceptedNow(doc):false;
+    if(!doc||!canRecallDoc(doc,wf,acc)){
+      showAlert(acc?'ดึงกลับไม่ได้: เจ้าหน้าที่รับเรื่องไปแล้ว — ขอให้เจ้าหน้าที่ “ส่งคืนแก้ไข” แทน':'ดึงกลับไม่ได้: สถานะเอกสารเปลี่ยนไปแล้ว','wa');
+      _recallBusy=false;nav('det',docId);return
     }
     var rpcRes=await recallDocumentRpc(docId);
     var _notifyIds={};
@@ -1109,9 +1445,13 @@ async function _doRecallConfirmed(docId){
         }catch(ne){console.warn('Recall notify failed:',ne)}
       }
     }
-    nav('det',docId).then(function(){showAlert('ดึงเอกสารกลับเรียบร้อยแล้ว กด "ส่งเข้าระบบอีกครั้ง" เพื่อเริ่ม Flow ใหม่ได้เลย','ok')}).catch(function(){});
+    var _okMsg=revisionReady(doc)
+      ?'ดึงเอกสารกลับมาแก้ไขแล้ว — แก้ไฟล์ตามขั้นตอนในกรอบสีเหลือง แล้วกด “ส่งฉบับแก้ไข”'
+      :'ดึงเอกสารกลับเรียบร้อยแล้ว กด "ส่งเข้าระบบอีกครั้ง" เพื่อเริ่ม Flow ใหม่ได้เลย';
+    nav('det',docId).then(function(){var a=$e('dal');if(a)a.innerHTML=alrtH('ok',_okMsg)}).catch(function(){});
   }catch(e){
-    showAlert('เกิดข้อผิดพลาด: '+e.message,'er');
+    var em=String(e&&e.message||e);
+    showAlert(/already accepted/.test(em)?'ดึงกลับไม่ได้: เจ้าหน้าที่รับเรื่องไปแล้ว — ขอให้เจ้าหน้าที่ “ส่งคืนแก้ไข” แทน':'เกิดข้อผิดพลาด: '+em,'er');
   }finally{
     _recallBusy=false;
   }

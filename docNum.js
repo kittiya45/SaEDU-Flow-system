@@ -110,7 +110,8 @@ async function showNumModal(docId){
     var _todayLocal=_now.getFullYear()+'-'+String(_now.getMonth()+1).padStart(2,'0')+'-'+String(_now.getDate()).padStart(2,'0');
     // เลขรับถัดไปจริง ๆ (ไม่ใช่ XXX) — ถ้ามีคนลงทะเบียนพร้อมกัน ตอนบันทึกจะคำนวณใหม่และอาจเลื่อนไปหนึ่งเลข
     var _nextNo='';
-    try{ _nextNo=await _nextRecvNum(docId,_thaiYear); }catch(_ne){ console.warn('อ่านทะเบียนรับไม่สำเร็จ:',_ne); }
+    if(isIssuedDocNum(doc)) _nextNo=doc.doc_number;   // ฉบับแก้ไขของหนังสือที่ลงทะเบียนแล้ว — ใช้เลขรับเดิม
+    else try{ _nextNo=await _nextRecvNum(docId,_thaiYear); }catch(_ne){ console.warn('อ่านทะเบียนรับไม่สำเร็จ:',_ne); }
     // ผู้ดำรงตำแหน่งที่หนังสือส่งถึง — จะถูกเสนอให้รับทราบอัตโนมัติหลังลงทะเบียน
     var _addrPos=doc.addressed_to||'';
     var _addrUsers=_addrPos?await dg('user_directory','?position_code=eq.'+encodeURIComponent(_addrPos)+'&is_active=eq.true&approval_status=eq.approved&select=id,full_name&order=full_name'):[];
@@ -186,6 +187,10 @@ async function showNumModal(docId){
   // หนังสือขาออก (สลับ 2026-07-22: มีขั้นตอนอนุมัติ): auto-generate เลขที่ (รูปแบบ กนค. SPPTNNN-CC/BBBB)
   // วันที่หนังสือ = วันทำการตามกติกาออกเลข (numIssueInfo ใน utils.js) ไม่ใช่วันที่ตามนาฬิกาเครื่อง —
   // เลย 22:00 น. ได้วันทำการถัดไป, วันหยุดตามปฏิทินนิสิต/เสาร์–อาทิตย์ออกไม่ได้
+  /* ฉบับแก้ไขของหนังสือที่ออกเลขไปแล้ว (ดึงกลับ/เจ้าหน้าที่ส่งคืนหลังออกเลข) — ประทับเลขและวันที่เดิม
+     ไม่ออกเลขใหม่ (เลขเดิมจะหายจากลำดับ และหนังสืออาจถูกอ้างถึงด้วยเลขเดิมแล้ว) และไม่ผ่านกติกาวันที่ออกเลข
+     เพราะไม่ได้ออกเลขวันนี้ — trigger documents_num_issue_date ข้ามแถวที่ doc_number ไม่เปลี่ยนอยู่แล้ว */
+  if(isIssuedDocNum(doc)) return _showReissueModal(w,doc,docId,_fwdFieldHtml);
   var _ni=await checkNumIssue();
   if(_ni.blocked||!_ni.date){showAlert(numIssueMsg(_ni),'wa');return;}
   today=_ni.date;
@@ -252,6 +257,64 @@ async function showNumModal(docId){
   ].join('');
   _previewIncNum();
   setTimeout(function(){_loadNumPDFPreview(docId)},80);
+}
+
+async function _showReissueModal(w,doc,docId,fwdFieldHtml){
+  var _d=doc.doc_date?String(doc.doc_date).slice(0,10):'';
+  if(!_d){var _n=new Date();_d=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0')+'-'+String(_n.getDate()).padStart(2,'0');}
+  // ไฟล์ที่จะประทับเป็นฉบับที่ประทับเลขไว้แล้ว (แก้บนไฟล์เดิม) → ไม่ต้องประทับซ้ำ ไม่งั้นเลขซ้อนกันสองชั้น
+  var _tgt=null; try{_tgt=await _numTargetPdf(docId)}catch(_e){}
+  var _already=!!(_tgt&&/^stamped_/.test(_tgt.file_path||''));
+  w.innerHTML=[
+    '<div class="mo"><div class="modal" style="max-width:880px;width:95vw">',
+    '<div class="modal-head"><span class="modal-title">'+svg('pen',15)+' ประทับเลขเดิมให้ฉบับแก้ไข</span>',
+    '<button class="btn btn-soft sm btn-icon" data-action="closeModal">'+svg('x',14)+'</button></div>',
+    '<div class="modal-body" style="display:grid;grid-template-columns:280px 1fr;gap:18px;align-items:start;max-height:72vh;overflow:hidden;padding-bottom:0">',
+    '<div style="overflow-y:auto;max-height:72vh;padding-right:4px;padding-bottom:16px">',
+    '<input type="hidden" id="num-reissue" value="1">',
+    '<div class="al al-ok" style="margin-bottom:12px"><span class="al-icon">'+svg('ok',13)+'</span>',
+    '<span style="font-size:12px">ฉบับแก้ไขใช้เลขที่และวันที่เดิม ไม่ออกเลขใหม่</span></div>',
+    '<div class="fg"><label class="fl">เลขที่หนังสือ (เดิม)</label>',
+    '<div class="fi" id="num-preview" style="background:#f9f7f5;color:#1261AB;font-size:14px;font-family:\'TH Sarabun PSK\', Sarabun, sans-serif;font-weight:700;cursor:default;letter-spacing:.5px">'+esc(doc.doc_number||'')+'</div></div>',
+    '<div class="fg"><label class="fl">วันที่หนังสือ (เดิม)</label>',
+    '<div class="fi" style="background:#f9f7f5;color:#6b6560;cursor:default">'+_fmtDateThai(_d)+'</div>',
+    '<input type="hidden" id="num-docdate" value="'+_d+'"></div>',
+    '<div class="fg"><label class="fl" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:500">',
+    '<input type="checkbox" id="num-restamp" style="margin-top:4px"'+(_already?'':' checked')+' onchange="_toggleReissueStamp()">',
+    '<span>ประทับเลขที่และวันที่ลงไฟล์ฉบับแก้ไข</span></label>',
+    '<div style="font-size:11px;color:#a89e99;margin-top:4px;line-height:1.6">'+(_already
+      ?'ไฟล์นี้มีเลขที่และวันที่ประทับไว้แล้ว (แก้บนไฟล์เดิม) — ไม่ต้องประทับซ้ำ'
+      :'ถ้าไฟล์มีเลขที่และวันที่อยู่แล้ว ให้เอาเครื่องหมายออก ไม่งั้นเลขจะซ้อนกัน')+'</div></div>',
+    '<div class="fg"><label class="fl">ขนาดตัวอักษร</label>',
+    '<div style="display:flex;align-items:center;gap:8px">',
+    '<input type="range" id="num-fontsize" min="8" max="24" value="10" style="flex:1" oninput="_updateStampFontSize()">',
+    '<span id="num-fontsize-val" style="font-size:12px;color:#6b6560;min-width:36px;text-align:right">10 pt</span>',
+    '</div></div>',
+    '<div class="fg"><label class="fl" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500">',
+    '<input type="checkbox" id="num-stamp-lock" onchange="_toggleStampLock()">',
+    '<span>ล็อคตำแหน่งเลขที่/วันที่</span></label></div>',
+    fwdFieldHtml,
+    '<div class="fg"><label class="fl">หมายเหตุ</label>',
+    '<textarea class="fi" id="num-note" rows="2" placeholder="เช่น แก้ไขตามที่เจ้าหน้าที่แจ้งแล้ว"></textarea></div>',
+    '</div>',
+    '<div id="num-pdf-outer" style="background:#525659;border-radius:8px;overflow-y:auto;overflow-x:hidden;max-height:72vh;min-height:320px;padding:8px">',
+    '<div id="num-pdf-wrap" style="display:block;width:100%">',
+    '<div id="num-pdf-loading" style="color:rgba(255,255,255,.7);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:10px">',
+    '<span class="sp" style="border-color:rgba(255,255,255,.25);border-top-color:#fff;width:28px;height:28px;border-width:3px"></span>',
+    '<span>กำลังโหลดเอกสาร...</span></div>',
+    '</div></div>',
+    '</div>',
+    '<div class="modal-foot">',
+    '<button class="btn btn-soft" data-action="closeModal">ยกเลิก</button>',
+    '<button class="btn btn-primary" data-action="doSetDocNumber" data-id="'+docId+'">'+svg('ok',13)+' ประทับเลขเดิมและส่งเจ้าหน้าที่</button>',
+    '</div></div></div>'
+  ].join('');
+  setTimeout(function(){_loadNumPDFPreview(docId).then(_toggleReissueStamp)},80);
+}
+/* ไม่ประทับซ้ำ → ซ่อนกล่องเลขที่/วันที่บนตัวอย่าง ให้เห็นตรงกับไฟล์ที่จะได้ */
+function _toggleReissueStamp(){
+  var cb=$e('num-restamp'); if(!cb) return;
+  ['num-stamp-num','num-stamp-date'].forEach(function(id){var el=$e(id);if(el)el.style.visibility=cb.checked?'':'hidden'});
 }
 
 function _previewOutNum(){
@@ -560,6 +623,8 @@ function doSetDocNumber(docId){
     numPdfX:_numPdfX, numTopPdf:_numTopPdf,
     datPdfX:_datPdfX, datTopPdf:_datTopPdf,
     recvMode:_recvMode,
+    reissue:!!$e('num-reissue'),
+    restamp:$e('num-reissue')?!!($e('num-restamp')||{}).checked:true,
     recvTime:gv('num-recvtime')||'',
     hasStampPos:!!_ns   // false = โหลดตัวอย่างไม่ได้ → ตรารับใช้ตำแหน่งเริ่มต้นมุมบนขวา
   };
@@ -578,6 +643,23 @@ function doSetDocNumber(docId){
         iconBg:'#EFF6FF',
         iconColor:'#2563EB',
         detail:'เลขรับออกแล้วแก้ไขภายหลังไม่ได้ — ระบบจะประทับตรารับลงหนังสือ และเสนอให้ผู้รับตามหนังสือรับทราบทันที'
+      }
+    );
+    return;
+  }
+  if(_cap.reissue){
+    showConfirm(
+      'ยืนยันประทับเลขเดิม?',
+      'เลขที่: '+previewNum+'\nวันที่: '+dateDisplay,
+      function(){_doSetDocNumberConfirmed(docId,_cap);},
+      {
+        confirmLabel:'ประทับเลขเดิม',
+        confirmClass:'btn-primary',
+        cancelLabel:'กลับไปตรวจสอบ',
+        icon:'pen',
+        iconBg:'#EFF6FF',
+        iconColor:'#2563EB',
+        detail:(_cap.restamp?'ระบบจะประทับเลขที่และวันที่เดิมลงฉบับแก้ไข':'ไม่ประทับลงไฟล์ (ไฟล์มีเลขอยู่แล้ว)')+' — เอกสารจะถูกส่งเข้าคิวเจ้าหน้าที่กิจการนิสิตอีกครั้ง'
       }
     );
     return;
@@ -613,13 +695,24 @@ async function _doSetDocNumberConfirmed(docId,cap){
     }
     var _recvNote='';   // ข้อความถึงผู้รับ (ขาเข้า) — ใช้เป็นข้อความในรายการ "เสนอเพื่อโปรดทราบ"
 
+    var _reissue=false;   // ฉบับแก้ไข — ใช้เลข/วันที่เดิม (ดู _showReissueModal)
     if(doc.doc_type==='incoming'){ /* สลับ 2026-07-22: incoming=ฟอร์มง่าย — ลงทะเบียนรับ ไม่ส่งเข้าคิว จนท. (จนท. เป็นผู้ลงทะเบียนเอง) */
       var thisYear=new Date().getFullYear();
       var thaiYear=String(thisYear+543);
-      docNum=await _nextRecvNum(docId,thaiYear);
+      _reissue=isIssuedDocNum(doc);
+      docNum=_reissue?doc.doc_number:await _nextRecvNum(docId,thaiYear);
       _recvNote=cap.note||'';
       note='วันที่รับ '+_fmtDateThai(docDate)+' เวลา '+_fmtRecvTime(cap.recvTime)+(_recvNote?' · '+_recvNote:'');
       _dateText=_fmtDateThai(docDate);
+    } else if(doc.doc_type==='outgoing'&&cap.reissue){
+      // หน้าต่างเปิดในโหมดเลขเดิม แต่เลขในฐานข้อมูลต้องยังเป็นเลขจริงอยู่ — ถ้าไม่ใช่ (ถูกล้าง/แก้ระหว่างนั้น) ให้เปิดใหม่
+      if(!isIssuedDocNum(doc)){showAlert('เลขหนังสือของเอกสารนี้เปลี่ยนไปแล้ว กรุณากดออกเลขอีกครั้ง','wa');if(btn){btn.disabled=false;btn.innerHTML=svg('ok',13)+' ประทับเลขเดิม'}return}
+      _reissue=true;
+      docNum=doc.doc_number;
+      if(doc.doc_date) docDate=String(doc.doc_date).slice(0,10);
+      note=cap.note||'';
+      fwdStaffAll=true; fwdId=null;
+      _dateText=cap.restamp?_fmtDateThai(docDate):'';
     } else if(doc.doc_type==='outgoing'){
       var sem=cap.sem||'1';
       var pos=cap.sendercode||'00';
@@ -661,7 +754,7 @@ async function _doSetDocNumberConfirmed(docId,cap){
     // เขียนเลข + retry เมื่อชนเลขซ้ำ — อาศัย partial unique index บน documents(doc_number)
     // (ดู supabase/11_add_doc_number_unique_index.sql) ให้ DB ปฏิเสธเลขซ้ำจริง ถ้าชนจาก race
     // condition ให้คำนวณเลขถัดไปใหม่แล้วลองใหม่ (กันเลขหนังสือราชการซ้ำได้จริง ไม่ใช่แค่ best-effort)
-    var _isSeqDoc=(doc.doc_type==='outgoing'||doc.doc_type==='incoming');
+    var _isSeqDoc=!_reissue&&(doc.doc_type==='outgoing'||doc.doc_type==='incoming');
     var _saved=false;
     for(var _r=0;_r<4&&!_saved;_r++){
       try{
@@ -688,7 +781,8 @@ async function _doSetDocNumberConfirmed(docId,cap){
         await dpa('documents',docId,{received_number:cap.recvNo||null,received_date:cap.recvDate||null});
       }catch(_re){console.warn('บันทึกเลขรับไม่สำเร็จ (ยังไม่ได้รัน 43_incoming_receive_no_and_ack.sql?):',_re)}
     }
-    if(doc.doc_type==='incoming') await dp('document_history',{document_id:docId,action:'ลงทะเบียนรับหนังสือ เลขรับที่: '+docNum,performed_by:CU.id,note:note});
+    if(_reissue) await dp('document_history',{document_id:docId,action:'ใช้เลขหนังสือเดิมกับฉบับแก้ไข: '+docNum,performed_by:CU.id,note:note||(cap.restamp===false?'ไม่ประทับซ้ำ — ไฟล์มีเลขเดิมอยู่แล้ว':'ประทับเลขที่และวันที่เดิมลงฉบับแก้ไข')});
+    else if(doc.doc_type==='incoming') await dp('document_history',{document_id:docId,action:'ลงทะเบียนรับหนังสือ เลขรับที่: '+docNum,performed_by:CU.id,note:note});
     else await dp('document_history',{document_id:docId,action:'ออกเลขที่หนังสือ: '+docNum,performed_by:CU.id,note:note||'ออกเลขหนังสือและวันที่เรียบร้อยแล้ว'});
     if(fwdStaffAll){
       await dp('document_history',{document_id:docId,action:'ส่งเข้ากิจการทั้งหมด',performed_by:CU.id,note:note||'แจ้งเจ้าหน้าที่กิจการนิสิตทุกคน'});
@@ -778,7 +872,7 @@ async function _doSetDocNumberConfirmed(docId,cap){
     } else {
       await _notifyNumberForward(docId,docNum,note,fwdId,fwdStaffAll,'ขาออก');
       $e('mwrap').innerHTML='';
-      var a=$e('dal');if(a)a.innerHTML=alrtH('ok','ออกเลขเอกสารเรียบร้อยแล้ว เลขที่: <strong class="mono">'+esc(docNum)+'</strong>'+(fwdStaffAll?' และส่งเข้ากิจการทั้งหมดแล้ว':(fwdId?' และส่งต่อแล้ว':'')));
+      var a=$e('dal');if(a)a.innerHTML=alrtH('ok',(_reissue?'ประทับเลขเดิมให้ฉบับแก้ไขแล้ว':'ออกเลขเอกสารเรียบร้อยแล้ว')+' เลขที่: <strong class="mono">'+esc(docNum)+'</strong>'+(fwdStaffAll?' และส่งเข้ากิจการทั้งหมดแล้ว':(fwdId?' และส่งต่อแล้ว':'')));
     }
     setTimeout(function(){nav('det',docId)},900)
   }catch(e){showAlert('เกิดข้อผิดพลาด: '+e.message,'er');if(btn){btn.disabled=false;btn.innerHTML=svg('ok',13)+' บันทึกและเสร็จสิ้น'}}

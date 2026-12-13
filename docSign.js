@@ -130,7 +130,8 @@ async function showActModal(action,docId){
   // ── โหมดส่งคืน: single-column ──
   // ตีกลับกลับไปหาผู้จัดทำเอกสารโดยตรงเสมอ (ไม่ cascade ทีละขั้นแล้ว — ดู doAct() ใน docDetail.js)
   var _cascadeTargetName='ผู้จัดทำ (เอกสารจะถูกส่งคืน)';
-  var _cascadeSlaNote='ผู้จัดทำจะต้องแก้ไขและส่งใหม่ภายใน '+(SETT.sla_cascade_days||3)+' วัน (SLA)';
+  var _cascadeSlaNote='ผู้จัดทำจะต้องแก้ไขและส่งใหม่ภายใน '+(SETT.sla_cascade_days||3)+' วัน (SLA)'+
+    (revisionReady(_doc)?' · เมื่อส่งฉบับแก้ไข ระบบจะแจ้งท่าน':'');
   var html=[
     '<div class="mo"><div class="modal">',
     '<div class="modal-head">',
@@ -164,6 +165,13 @@ async function showActModal(action,docId){
     '</label>',
     '<input type="file" id="rej-file" accept=".pdf,image/*" style="display:none" onchange="var n=this.files[0];var d=document.getElementById(\'rej-fname\');if(d&&n)d.textContent=\'✓ \'+n.name;">',
     '<div id="rej-fname" class="text-[11px] text-[#16A34A] font-semibold mt-1"></div></div>',
+    // รอบแก้ไข (63): ผู้จัดทำส่งฉบับแก้ไขกลับมาที่ผู้ตีกลับได้เลย ผู้ที่ลงนามก่อนหน้าไม่ต้องเซ็นซ้ำ
+    // เว้นแต่ผู้ตีกลับเห็นว่าสิ่งที่ต้องแก้กระทบสิ่งที่คนก่อนหน้าอนุมัติไปแล้ว → บังคับลงนามใหม่ทั้งหมด
+    (revisionReady(_doc)?
+      '<div class="rej-restart-box"><label class="flex items-start gap-2 text-[13px] cursor-pointer"><input type="checkbox" id="rej-restart" class="mt-1">'+
+      '<span><strong>ต้องให้ลงนามใหม่ทั้งหมด</strong>'+
+      '<span class="block text-xs text-[#a89e99]">ถ้าไม่เลือก ผู้จัดทำแก้แล้วส่งกลับมาที่ท่านได้เลย ผู้ที่ลงนามก่อนหน้าไม่ต้องลงนามซ้ำ · เลือกเมื่อสิ่งที่ต้องแก้กระทบเนื้อหาที่คนก่อนหน้าอนุมัติไปแล้ว</span></span></label></div>'
+      :''),
     '</div>',
     '<div class="modal-foot">',
     '<button class="btn btn-soft" data-action="closeModal">ยกเลิก</button>',

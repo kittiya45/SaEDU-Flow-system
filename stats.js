@@ -77,7 +77,7 @@ async function vStat(){
      ico:'check_f', grad:'linear-gradient(135deg,#15803D 0%,#22C55E 100%)', shadow:'rgba(21,128,61,.30)'},
     {label:'เลยกำหนด', val:overdueCnt, sub:'ต้องเร่งดำเนินการ',
      ico:'warn_f', grad:'linear-gradient(135deg,#DC2626 0%,#EF4444 100%)', shadow:'rgba(220,38,38,.30)'}
-  ], {mb:'16px'}));
+  ]));
 
   /* ══ ROW 2 — 3 cols equal height: chart | type | urgency ══ */
   html.push('<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:14px">');
@@ -370,7 +370,7 @@ html.push('</div>');
     '</div>');
   } else {
     // Header row
-    html.push('<div style="display:grid;grid-template-columns:36px 1fr 64px 90px 96px;gap:8px;padding:7px 18px;border-bottom:1px solid #F5F3F0;flex-shrink:0">'+
+    html.push('<div style="display:grid;grid-template-columns:36px minmax(0,1fr) 64px 190px 84px;gap:8px;padding:7px 18px;border-bottom:1px solid #F5F3F0;flex-shrink:0">'+
       ['#','ชื่อโครงการ / กิจกรรม','เอกสาร','สถานะล่าสุด','วันที่'].map(function(h){
         return '<div style="font-size:9px;font-weight:700;color:#c0bab4;text-transform:uppercase;letter-spacing:.5px">'+h+'</div>';
       }).join('')+
@@ -382,7 +382,7 @@ html.push('</div>');
       var _latestDate=_lastDoc.created_at?new Date(_lastDoc.created_at).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'}):'—';
       var _allDone=_doneCnt===proj.docs.length;
       html.push(
-        '<div style="display:grid;grid-template-columns:36px 1fr 64px 90px 96px;gap:8px;padding:11px 18px;align-items:center;border-top:1px solid #F9F8F7" '+
+        '<div style="display:grid;grid-template-columns:36px minmax(0,1fr) 64px 190px 84px;gap:8px;padding:11px 18px;align-items:center;border-top:1px solid #F9F8F7" '+
         'onmouseover="this.style.background=\'#FDFBF9\'" onmouseout="this.style.background=\'\'">'+
         // ลำดับ
         '<div style="font-size:11px;font-weight:700;color:#a89e99;text-align:center">'+(idx+1)+'</div>'+
@@ -394,7 +394,7 @@ html.push('</div>');
         // จำนวน
         '<div style="font-size:13px;font-weight:700;color:#18120E;text-align:center">'+proj.docs.length+'</div>'+
         // สถานะล่าสุด
-        '<div>'+sBadge(_lastDoc.status)+'</div>'+
+        '<div style="white-space:nowrap">'+sBadge(_lastDoc.status)+'</div>'+
         // วันที่
         '<div style="font-size:11px;color:#a89e99;white-space:nowrap">'+_latestDate+'</div>'+
         '</div>'
@@ -487,9 +487,12 @@ async function _downloadStatProjPdf(selYear,btnId){
     }
 
     if(!merged.length){
-      showAlert(archived.length
-        ?'ไฟล์ลงนามทั้ง '+archived.length+' เอกสารของปีนี้ถูกย้ายไปคลัง '+_archiveProvider(archived[0].url)+' แล้ว จึงรวมจากระบบไม่ได้ — ดาวน์โหลดได้จากโฟลเดอร์ SaEDU-Archive/'+(selYear+543)+' ในคลัง'
-        :failed.length?'โหลดไฟล์ลงนามไม่สำเร็จ ('+failed.length+' ไฟล์) กรุณาลองใหม่อีกครั้ง'
+      if(archived.length){
+        _showArchivedPdfModal(selYear,archived,'ไฟล์ลงนามทั้ง '+archived.length+' เอกสารของปีนี้ถูกย้ายไปคลัง '+_archiveProvider(archived[0].url)+' แล้ว จึงรวมเป็นไฟล์เดียวจากระบบไม่ได้ — เปิดดู/ดาวน์โหลดจากคลังได้โดยตรง',
+          failed.length?'โหลดไม่สำเร็จอีก '+failed.length+' ไฟล์: '+failed.map(function(r){return r.num||r.title}).join(', '):'');
+        return;
+      }
+      showAlert(failed.length?'โหลดไฟล์ลงนามไม่สำเร็จ ('+failed.length+' ไฟล์) กรุณาลองใหม่อีกครั้ง'
         :'ไม่พบไฟล์ที่ลงนามแล้วในเอกสารปีนี้','wa');
       return;
     }
@@ -508,16 +511,69 @@ async function _downloadStatProjPdf(selYear,btnId){
     setTimeout(function(){URL.revokeObjectURL(a.href);},3000);
 
     var msg='ดาวน์โหลดสำเร็จ — รวมไฟล์ลงนาม '+merged.length+' เอกสาร ('+pageCount+' หน้า) เป็น PDF ไฟล์เดียว';
-    if(archived.length) msg+=' · อีก '+archived.length+' เอกสารอยู่ในคลัง '+_archiveProvider(archived[0].url)+' จึงไม่ได้รวม'+(tocOk?' (รายชื่ออยู่ในหน้าสารบัญ)':'');
-    if(failed.length) msg+=' · โหลดไม่สำเร็จ '+failed.length+' ไฟล์: '+failed.map(function(r){return r.num||r.title}).join(', ');
-    if(unsigned) msg+=' · ไม่นับ '+unsigned+' เอกสารที่ไม่มีไฟล์ลงนาม';
-    if(!tocOk) msg+=' · สร้างหน้าสารบัญไม่ได้ (โหลดฟอนต์ไทยไม่สำเร็จ)';
-    showAlert(msg,(archived.length||failed.length||!tocOk)?'wa':'ok');
+    var notes=[];
+    if(failed.length) notes.push('โหลดไม่สำเร็จ '+failed.length+' ไฟล์: '+failed.map(function(r){return r.num||r.title}).join(', '));
+    if(unsigned) notes.push('ไม่นับ '+unsigned+' เอกสารที่ไม่มีไฟล์ลงนาม');
+    if(!tocOk) notes.push('สร้างหน้าสารบัญไม่ได้ (โหลดฟอนต์ไทยไม่สำเร็จ)');
+    if(archived.length){
+      _showArchivedPdfModal(selYear,archived,msg+' · อีก '+archived.length+' เอกสารอยู่ในคลัง '+_archiveProvider(archived[0].url)+' จึงไม่ได้รวม — เปิดจากคลังได้ด้านล่าง',notes.join(' · '),true);
+    } else {
+      showAlert(msg+(notes.length?' · '+notes.join(' · '):''),(failed.length||!tocOk)?'wa':'ok');
+    }
   }catch(e){
     showAlert('เกิดข้อผิดพลาด: '+(e.message||e),'er');
   }finally{
     if(btn){btn.disabled=false;btn.innerHTML=_lbl;}
   }
+}
+
+/* ลิงก์โฟลเดอร์คลังของปี (พ.ศ.) — archive-nightly.sh เขียน app_settings.ops_archive_folders ทุกคืน
+   ({"root":url,"2569":url,…} · Google Drive เท่านั้น) เพราะหน้าเว็บรู้แค่ลิงก์ของ "ไฟล์" ไม่รู้ ID ของโฟลเดอร์ */
+function _archiveFolderUrl(thYear){
+  var v=SETT&&SETT.ops_archive_folders, m=null;
+  try{ m=typeof v==='string'?JSON.parse(v):v; }catch(e){}
+  if(!m) return {url:'',year:false};
+  var ok=function(u){return typeof u==='string'&&/^https:\/\/drive\.google\.com\//.test(u)};
+  if(ok(m[String(thYear)])) return {url:m[String(thYear)],year:true};
+  return {url:ok(m.root)?m.root:'',year:false};
+}
+/* ไฟล์ลงนามที่ย้ายไปคลังแล้วรวมเป็น PDF เดียวจากเบราว์เซอร์ไม่ได้ (CSP + คลังต้องล็อกอิน)
+   แทนข้อความบอกทางเฉย ๆ (เดิม "ดาวน์โหลดได้จากโฟลเดอร์ SaEDU-Archive/2569 ในคลัง") → ปุ่มเปิดโฟลเดอร์ของปีนั้น
+   + รายชื่อเอกสารพร้อมลิงก์เปิดทีละไฟล์ (ใช้ได้แม้ยังไม่มีลิงก์โฟลเดอร์ หรือไฟล์อยู่ OneDrive) */
+function _showArchivedPdfModal(selYear,archived,msg,note,okDone){
+  var mw=$e('mwrap'); if(!mw) return;
+  var th=selYear+543, prov=_archiveProvider(archived[0].url);
+  var fo=prov==='Google Drive'?_archiveFolderUrl(th):{url:''};
+  var byProj={}, order=[];
+  archived.forEach(function(r){ if(!byProj[r.proj]){byProj[r.proj]=[];order.push(r.proj);} byProj[r.proj].push(r); });
+  var list=order.map(function(p){
+    return '<div class="arc-proj">'+esc(p)+' <span>('+byProj[p].length+')</span></div>'+
+      byProj[p].map(function(r){
+        return '<a class="arc-item" href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+
+          '<span class="arc-item-main"><span class="arc-item-title">'+esc(r.title||r.file)+'</span>'+
+          (r.num?'<span class="arc-item-no">'+esc(r.num)+'</span>':'')+'</span>'+
+          '<span class="arc-item-open">เปิด '+svg('external-link',13)+'</span></a>';
+      }).join('');
+  }).join('');
+  mw.innerHTML=
+    '<div class="mo"><div class="modal arc-modal">'+
+      '<div class="modal-body arc-body">'+
+        '<div class="arc-head">'+
+          '<div class="arc-ico'+(okDone?' is-ok':'')+'">'+svg(okDone?'ok':'cloud',22)+'</div>'+
+          '<div class="arc-title">'+(okDone?'ดาวน์โหลดสำเร็จ — บางส่วนอยู่ในคลัง':'ไฟล์ลงนามปี '+th+' อยู่ในคลัง '+esc(prov))+'</div>'+
+          '<div class="arc-msg">'+esc(msg)+'</div>'+
+          (note?'<div class="arc-note">'+esc(note)+'</div>':'')+
+        '</div>'+
+        (fo.url
+          ?'<a class="btn btn-primary arc-folder" href="'+esc(fo.url)+'" target="_blank" rel="noopener noreferrer">'+svg('folder-open',16)+' เปิดโฟลเดอร์ '+(fo.year?'SaEDU-Archive/'+th:'SaEDU-Archive')+' ใน Google Drive</a>'+
+            (fo.year?'':'<div class="arc-hint">เปิดโฟลเดอร์ '+th+' ต่อจากในนั้น</div>')
+          :'<div class="arc-hint">โฟลเดอร์ในคลัง: SaEDU-Archive/'+th+' — หรือเปิดทีละเอกสารจากรายการด้านล่าง</div>')+
+        '<div class="arc-list-head">เอกสารในคลัง '+archived.length+' รายการ</div>'+
+        '<div class="arc-list">'+list+'</div>'+
+      '</div>'+
+      '<div class="modal-foot" style="justify-content:flex-end"><button class="btn btn-soft" data-action="closeModal">ปิด</button></div>'+
+    '</div></div>';
+  _lcr();
 }
 
 /* สารบัญหน้าแรกของ PDF รวม — คืน false ถ้าโหลดฟอนต์ไทยไม่ได้ (ไม่แทรกหน้าใด ๆ) */

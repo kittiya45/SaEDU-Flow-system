@@ -29,6 +29,9 @@ const FILES = [
   '28_phase3_dev_users.sql',
   '29_cron_overdue.sql',
   '38_accepted_by_and_forward_guard.sql',
+  '63_revision_resubmit.sql',
+  '64_fix_workflow_steps_policy_recursion.sql',
+  '65_allow_auth_user_unlink.sql',
 ];
 
 const bundle = {};

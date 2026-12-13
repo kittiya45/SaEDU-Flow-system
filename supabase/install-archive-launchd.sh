@@ -18,7 +18,7 @@
 #   ARCHIVE_REJECTED_MIN_AGE_DAYS=30 rejected นิ่งกี่วัน (ค่าเริ่มต้น 30 — อย่าลด ดูเหตุผลใน archive-nightly.sh)
 #   BACKUP_WEEKDAY=0 BACKUP_HOUR=4   วัน/เวลาสำรอง (0=อาทิตย์ … 6=เสาร์ · ค่าเริ่มต้น อาทิตย์ 04:00)
 #   BACKUP_RCLONE_REMOTE=saedu       remote ปลายทางสำรอง · BACKUP_KEEP=4 เก็บกี่ชุด
-#   MIRROR_RCLONE_REMOTE=onedrive    remote สำเนาคลัง (- = ปิด · ไม่มี remote นั้น = ข้ามเงียบ ๆ)
+#   MIRROR_RCLONE_REMOTE=onedrive    remote สำเนาคลัง (ไม่ระบุ หรือ - = ปิด ซึ่งเป็นค่าเริ่มต้นตั้งแต่ 2026-11-17 · ไม่มี remote นั้น = ข้ามเงียบ ๆ)
 #
 # launchd ต่างจาก cron: ถ้าเครื่อง "หลับ" ตอน 02:30 มันจะรันให้ตอนเครื่องตื่นครั้งถัดไป
 # (เปิดฝาตอนเช้าก็รัน) แต่ถ้าเครื่อง "ปิดสนิท" ข้ามเวลานั้น รอบนั้นข้ามไปเลย รอรอบถัดไป
@@ -50,7 +50,7 @@ B_HOUR="${BACKUP_HOUR:-4}"
 B_MINUTE="${BACKUP_MINUTE:-0}"
 B_REMOTE="${BACKUP_RCLONE_REMOTE:-$REMOTE}"
 B_KEEP="${BACKUP_KEEP:-4}"
-M_REMOTE="${MIRROR_RCLONE_REMOTE:-onedrive}"
+M_REMOTE="${MIRROR_RCLONE_REMOTE:--}"
 # ลิงก์แบบไหน: ถ้าไม่ระบุ เดาจากชนิด remote ที่ rclone รู้จัก (drive → inherit, onedrive → org)
 REMOTE_TYPE="$(rclone listremotes --long 2>/dev/null | awk -v r="$REMOTE:" '$1==r{print $2}')"
 SHARE="${ARCHIVE_SHARE:-}"

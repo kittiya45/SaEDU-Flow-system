@@ -1,10 +1,15 @@
-/* ─── CALENDAR STATE ─── */
-var _calY=new Date().getFullYear();
-var _calM=new Date().getMonth();
-var _calSel='';
+/* ─── CALENDAR STATE ───
+   ปฏิทินบนหน้าภาพรวมแสดงทีละ _CAL_SPAN วัน เริ่มที่ _calStart (วันอาทิตย์) · ‹ › เลื่อนทีละช่วง
+   ตอนนี้ 7 วัน (สัปดาห์เดียว) — เคยลอง 14 วันสองแถว แล้วผู้ใช้ขอกลับเป็นสัปดาห์เดียว (2026-12-12)
+   โค้ดรองรับหลายแถวอยู่แล้ว: เปลี่ยน _CAL_SPAN เป็น 14 ได้เลย (วงกลมเลื่อนข้ามแถวด้วย _CAL_ROW_PITCH)
+   _calStart แยกจาก _calSel เพราะคลิกวันในแถวล่างต้องไม่ทำให้ช่วงที่แสดงเลื่อนตาม */
+var _calSel='';          /* YYYY-MM-DD · ว่าง = วันนี้ */
+var _calStart='';        /* YYYY-MM-DD วันอาทิตย์แรกของช่วง · ว่าง = สัปดาห์ของวันที่เลือก */
+var _CAL_SPAN=7;
+var _CAL_ROW_PITCH=56;   /* ความสูงแถววัน (ปุ่ม 38 + จุด 10) + ช่องไฟ 8 — ต้องตรงกับ .cal-wk-days/.cal-wk-cell ใน styles.css */
 var _calDocs=[];
 var _calEvts=[];
-var _calEvtPg=0;
+var _calAnimDir=0;       /* ทิศของแอนิเมชันรอบ render ถัดไป: 1 มาจากขวา · -1 มาจากซ้าย · 0 ไม่เล่น */
 
 /* ─── PROJECT SUMMARY STATE ─── */
 var _projYear=new Date().getFullYear()+543;
@@ -18,23 +23,75 @@ async function _loadEvtsDB(){
     _calEvts=Array.isArray(_ev)?_ev:[];
   }catch(e){_calEvts=[];}
 }
+function _calShift(ymd,n){
+  var dt=new Date(ymd+'T12:00:00'); dt.setDate(dt.getDate()+n); return _calYmd(dt);
+}
+function _calCur(){ return _calSel||_calYmd(); }
+function _calSunday(ymd){ return _calShift(ymd,-new Date(ymd+'T12:00:00').getDay()); }
+/* วันแรกของช่วงที่แสดง — ถ้าวันที่เลือกหลุดช่วง (เช่น เพิ่งเพิ่มกิจกรรมวันไกล ๆ) ให้เริ่มที่สัปดาห์ของวันนั้น */
+function _calViewStart(){
+  var sel=_calCur();
+  if(!_calStart||sel<_calStart||sel>_calShift(_calStart,_CAL_SPAN-1)) _calStart=_calSunday(sel);
+  return _calStart;
+}
+function _calInView(d){ var s=_calViewStart(); return d>=s&&d<=_calShift(s,_CAL_SPAN-1); }
+/* ตำแหน่งวงกลมขาวของช่องที่ i (0–13): คอลัมน์ = ความกว้างตัวเอง × i%7 · แถว = _CAL_ROW_PITCH */
+function _calPillTf(i){ return 'translate('+(i%7*100)+'%,'+(Math.floor(i/7)*_CAL_ROW_PITCH)+'px)'; }
+/* เลื่อนทีละช่วง (dir = -1/1) — วันที่เลือกเลื่อนตามไปช่องเดิม */
 function _calNav(dir){
-  _calM+=dir;
-  if(_calM>11){_calM=0;_calY++}
-  if(_calM<0){_calM=11;_calY--}
-  _calSel=''; _renderCal()
+  var n=dir*_CAL_SPAN;
+  _calStart=_calShift(_calViewStart(),n); _calSel=_calShift(_calCur(),n);
+  _calAnimDir=dir; _renderCal();
 }
+function _calToday(){
+  var t=_calYmd(), cur=_calCur();
+  if(t===cur) return;
+  if(_calInView(t)){ _calPick(t); return; }
+  _calAnimDir=t>cur?1:-1; _calSel=t; _calStart=_calSunday(t); _renderCal();
+}
+/* เลือกวัน — วันในช่วงที่แสดงอัปเดตในที่ (วงกลมเลื่อนไปหาวันใหม่ได้ทั้งแนวนอนและข้ามแถว) ไม่ render ทั้งการ์ด
+   วันนอกช่วง (กดลูกศรเลยขอบ) เลื่อนช่วงไปทีละ _CAL_SPAN วัน */
 function _calPick(d){
-  _calSel=_calSel===d?'':d; _calEvtPg=0; _renderCal()
+  var cur=_calCur(); if(d===cur) return;
+  var dir=d>cur?1:-1;
+  /* หาช่วงก่อนเปลี่ยน _calSel — ไม่งั้น _calViewStart() เห็นวันที่เลือกหลุดช่วงแล้วรีเซ็ตเป็นสัปดาห์ของวันนั้น
+     ช่วงจะเลื่อนครั้งละ 1 สัปดาห์แทน 2 และตารางไม่ตรงกับปุ่ม ‹ › */
+  var s=_calViewStart(), inView=_calInView(d);
+  _calSel=d;
+  var w=$e('cal-widget'), btn=inView&&w&&w.querySelector('.cal-wk-day[data-d="'+d+'"]');
+  if(!btn){
+    if(!inView){ while(d<s) s=_calShift(s,-_CAL_SPAN); while(d>_calShift(s,_CAL_SPAN-1)) s=_calShift(s,_CAL_SPAN); _calStart=s; }
+    _calAnimDir=dir; _renderCal(); return;
+  }
+  w.querySelectorAll('.cal-wk-day').forEach(function(b){
+    var on=b===btn;
+    b.classList.toggle('is-sel',on); b.setAttribute('aria-selected',on?'true':'false'); b.tabIndex=on?0:-1;
+    b.parentNode.classList.toggle('is-sel',on);
+  });
+  var pill=w.querySelector('.cal-wk-pill');
+  if(pill) pill.style.transform=_calPillTf(+btn.getAttribute('data-i'));
+  var panel=w.querySelector('.cal-panel');
+  if(panel){ panel.innerHTML=_calPanelHtml(d,dir); panel.scrollTop=0; panel.setAttribute('aria-label',_calLongDate(d)); }
 }
-function _calEvtNav(dir){
-  _calEvtPg+=dir; _renderCal()
+/* ลูกศรซ้าย/ขวา = วันก่อน/ถัดไป · ขึ้น/ลง = สัปดาห์ก่อน/ถัดไป (เลยขอบแล้วเลื่อนช่วง) · Home/End = ต้น/ท้ายสัปดาห์ */
+function _calKey(e){
+  var cur=_calCur(), wd=new Date(cur+'T12:00:00').getDay(), next=null;
+  if(e.key==='ArrowRight') next=_calShift(cur,1);
+  else if(e.key==='ArrowLeft') next=_calShift(cur,-1);
+  else if(e.key==='ArrowDown') next=_calShift(cur,7);
+  else if(e.key==='ArrowUp') next=_calShift(cur,-7);
+  else if(e.key==='Home') next=_calShift(cur,-wd);
+  else if(e.key==='End') next=_calShift(cur,6-wd);
+  if(next===null) return;
+  e.preventDefault();
+  _calPick(next);
+  var w=$e('cal-widget'), b=w&&w.querySelector('.cal-wk-day.is-sel'); if(b) b.focus();
 }
 /* เปิด popup เพิ่มกิจกรรม — โครงเดียวกับ showTmplUpload() ใน templates.js */
 var _calNewEvtPrivate=false;
 function showCalAddEvt(){
   var w=$e('mwrap'); if(!w) return;
-  var defDate=_calSel||new Date().toISOString().substring(0,10);
+  var defDate=_calSel||_calYmd();
   _calNewEvtPrivate=false;
 
   w.innerHTML=[
@@ -136,9 +193,9 @@ function _calSetVis(priv){
 async function _calSaveEvt(){
   var ti=$e('cal-inp'), da=$e('cal-date');
   if(!ti||!ti.value.trim()) return;
-  var date=da&&da.value?da.value:(_calSel||new Date().toISOString().substring(0,10));
+  var date=da&&da.value?da.value:(_calSel||_calYmd());
   await dp('calendar_events',{date:date,title:ti.value.trim(),color:'#B8860B',created_by:CU.id,is_private:!!_calNewEvtPrivate});
-  if(!_calSel) _calSel=date;
+  _calSel=date; /* ไปที่วันของกิจกรรมที่เพิ่งเพิ่ม ให้เห็นทันที */
   var mw=$e('mwrap'); if(mw) mw.innerHTML='';
   await _loadEvtsDB(); _renderCal()
 }
@@ -149,177 +206,121 @@ async function _calDelEvt(id){
   await _loadEvtsDB(); _renderCal()
 }
 function _renderCal(){
-  var w=$e('cal-widget'); if(w) w.innerHTML=_buildCal(_calDocs)
+  var w=$e('cal-widget'); if(w) w.innerHTML=_buildCal(); _calAnimDir=0;
 }
-function _buildCal(docs){
-  var MTHS=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-  var DAYS=['อา','จ','อ','พ','พฤ','ศ','ส'];
-  var todayStr=new Date().toISOString().substring(0,10);
-  var yr=_calY, mo=_calM;
-  var eMap={};
-  docs.forEach(function(d){
+/* วันที่ตามเวลาเครื่อง (YYYY-MM-DD) — toISOString() เป็น UTC ช่วง 00:00–06:59 น. เวลาไทยจึงได้วันของเมื่อวาน
+   (ปฏิทินเคยไฮไลต์ "วันนี้" ผิดวัน และกิจกรรมที่เพิ่มตอนเช้ามืดลงวันก่อนหน้า) */
+function _calYmd(dt){
+  dt=dt||new Date();
+  var m=dt.getMonth()+1, d=dt.getDate();
+  return dt.getFullYear()+'-'+(m<10?'0':'')+m+'-'+(d<10?'0':'')+d;
+}
+var _CAL_MTHS=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+var _CAL_MTHS_S=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function _calLongDate(ymd){
+  return new Date(ymd+'T12:00:00').toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+/* วันที่ → รายการของวันนั้น: กำหนดส่งเอกสาร (due_date) ก่อน แล้วกิจกรรมที่เพิ่มเอง */
+function _calEventMap(){
+  var m={};
+  _calDocs.forEach(function(d){
     if(!d.due_date) return;
     var k=d.due_date.substring(0,10);
-    if(!eMap[k]) eMap[k]=[];
-    eMap[k].push({type:'doc',title:d.title,id:d.id,status:d.status,num:d.doc_number||'—'})
+    (m[k]=m[k]||[]).push({type:'doc',title:d.title,id:d.id,status:d.status});
   });
   _calEvts.forEach(function(e){
-    if(!eMap[e.date]) eMap[e.date]=[];
-    eMap[e.date].push({type:'cust',title:e.title,eid:e.id,priv:e.is_private})
+    (m[e.date]=m[e.date]||[]).push({type:'cust',title:e.title,eid:e.id,priv:e.is_private,mine:CU&&(e.created_by===CU.id||CU.role_code==='ROLE-SYS')});
   });
-  var firstDay=new Date(yr,mo,1).getDay();
-  var dim=new Date(yr,mo+1,0).getDate();
+  return m;
+}
+/* เนื้อในแผงสีขาวของวันที่เลือก */
+function _calPanelHtml(ymd,dir){
+  var evts=_calEventMap()[ymd]||[];
+  var anim=dir>0?' is-from-r':dir<0?' is-from-l':'';
+  var add='<button type="button" class="cal-add" onclick="showCalAddEvt()">'+svg('plus',13)+' เพิ่มกิจกรรม</button>';
+  if(!evts.length){
+    return '<div class="cal-panel-in'+anim+'"><div class="cal-empty">'+
+      '<div class="cal-empty-t">ไม่มีกำหนดส่งหรือกิจกรรม</div>'+
+      '<div class="cal-empty-s">เลือกวันที่มีจุดเพื่อดูรายการ</div>'+add+
+    '</div></div>';
+  }
+  var li=evts.map(function(e){
+    if(e.type==='doc'){
+      var st=sBadge(e.status).replace(/<[^>]+>/g,''); /* ข้อความสถานะ (sBadge escape แล้ว) */
+      return '<li><button type="button" class="cal-ev" onclick="nav(\'det\',\''+e.id+'\')">'+
+        '<span class="cal-ev-main">'+
+          '<span class="cal-ev-title">'+esc(e.title)+'</span>'+
+          '<span class="cal-ev-sub"><i class="cal-tdot is-doc"></i>กำหนดส่ง · '+st+'</span>'+
+        '</span>'+
+        '<span class="cal-ev-chev" aria-hidden="true">'+svg('chevron-right',16)+'</span>'+
+      '</button></li>';
+    }
+    return '<li><div class="cal-ev">'+
+      '<span class="cal-ev-main">'+
+        '<span class="cal-ev-title">'+esc(e.title)+'</span>'+
+        '<span class="cal-ev-sub"><i class="cal-tdot is-evt"></i>กิจกรรม'+(e.priv?' · ส่วนตัว':'')+'</span>'+
+      '</span>'+
+      (e.mine?'<button type="button" class="cal-ev-del" onclick="_calDelEvt(\''+e.eid+'\')" title="ลบกิจกรรม" aria-label="ลบกิจกรรม '+esc(e.title)+'">'+svg('x',14)+'</button>':'')+
+    '</div></li>';
+  }).join('');
+  return '<div class="cal-panel-in'+anim+'"><ul class="cal-ev-list">'+li+'</ul><div class="cal-ev-foot">'+add+'</div></div>';
+}
+/* ปฏิทินบนหน้าภาพรวม — การ์ดสีส้ม แถบ 7 วันของสัปดาห์ วงกลมสีขาวเลื่อนไปหาวันที่เลือก
+   และแผงสีขาวด้านล่างแสดงรายการของวันนั้น (ผู้ใช้เลือกแบบนี้แทนตารางทั้งเดือน 2026-12-12)
+   · จุดใต้วัน: ขาว = มีกำหนดส่งเอกสาร · เหลือง = มีกิจกรรม — ซ่อนเมื่อวันนั้นถูกเลือก เพราะแผงแสดงรายการอยู่แล้ว
+   · วันนี้ = วงขอบขาว · แผงยืดเต็มความสูงที่เหลือเมื่อการ์ดเอกสารล่าสุดข้าง ๆ สูงกว่า */
+function _buildCal(){
+  var DAYS=['อา','จ','อ','พ','พฤ','ศ','ส'];
+  var today=_calYmd(), sel=_calCur();
+  var start=_calViewStart(), end=_calShift(start,_CAL_SPAN-1);
+  var selI=Math.round((new Date(sel+'T12:00:00')-new Date(start+'T12:00:00'))/864e5);
+  var eMap=_calEventMap();
+  var sd=new Date(start+'T12:00:00'), ed=new Date(end+'T12:00:00');
+  var label=sd.getMonth()===ed.getMonth()
+    ? _CAL_MTHS[sd.getMonth()]+' '+(sd.getFullYear()+543)
+    : sd.getFullYear()===ed.getFullYear()
+      ? _CAL_MTHS_S[sd.getMonth()]+' – '+_CAL_MTHS_S[ed.getMonth()]+' '+(ed.getFullYear()+543)
+      : _CAL_MTHS_S[sd.getMonth()]+' '+(sd.getFullYear()+543)+' – '+_CAL_MTHS_S[ed.getMonth()]+' '+(ed.getFullYear()+543);
+  var todayInView=today>=start&&today<=end;
+  var anim=_calAnimDir>0?' is-from-r':_calAnimDir<0?' is-from-l':'';
   var h=[];
-
-  /* card wrapper */
-  h.push('<div style="background:#fff;border-radius:20px;border:1px solid rgba(0,0,0,.07);overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,.07)">');
-
-  /* gradient header */
+  h.push('<section class="cal-card" aria-label="ปฏิทินกิจกรรม '+label+'">');
   h.push(
-    '<div style="background:linear-gradient(135deg,#E83A00 0%,#FF6035 100%);padding:16px 18px;display:flex;align-items:center;justify-content:space-between">'+
-    '<div style="display:flex;align-items:center;gap:9px">'+
-      '<div style="width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff">'+svg('cal',15)+'</div>'+
-      '<span style="font-size:13px;font-weight:800;color:#fff;letter-spacing:-.2px">ปฏิทินกิจกรรม</span>'+
-    '</div>'+
-    '<button onclick="showCalAddEvt()" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:9px;padding:5px 12px;font-size:11px;font-weight:700;cursor:pointer;letter-spacing:.1px">'+
-    '+ เพิ่มกิจกรรม</button>'+
-    '</div>'
+    '<header class="cal-hd">'+
+      '<h2 class="cal-hd-month">'+label+'</h2>'+
+      '<div class="cal-hd-nav">'+
+        (todayInView?'':'<button type="button" class="cal-hd-btn is-today" onclick="_calToday()">วันนี้</button>')+
+        '<button type="button" class="cal-hd-btn" onclick="_calNav(-1)" aria-label="สัปดาห์ก่อนหน้า">'+svg('chevron-left',16)+'</button>'+
+        '<button type="button" class="cal-hd-btn" onclick="_calNav(1)" aria-label="สัปดาห์ถัดไป">'+svg('chevron-right',16)+'</button>'+
+      '</div>'+
+    '</header>'
   );
-
-  /* month navigation */
-  h.push(
-    '<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px">'+
-    '<button onclick="_calNav(-1)" style="width:32px;height:32px;border-radius:10px;background:#F5F3F0;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#6b6560;font-size:18px;line-height:1;flex-shrink:0">‹</button>'+
-    '<div style="text-align:center">'+
-      '<div style="font-size:15px;font-weight:900;color:#18120E;letter-spacing:-.5px">'+MTHS[mo]+'</div>'+
-      '<div style="font-size:11px;color:#a89e99;font-weight:600;margin-top:1px">'+(yr+543)+'</div>'+
-    '</div>'+
-    '<button onclick="_calNav(1)" style="width:32px;height:32px;border-radius:10px;background:#F5F3F0;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#6b6560;font-size:18px;line-height:1;flex-shrink:0">›</button>'+
-    '</div>'
-  );
-
-  /* day name headers */
-  h.push('<div style="display:grid;grid-template-columns:repeat(7,1fr);padding:0 12px 6px">');
-  DAYS.forEach(function(d,i){
-    var hdrColor=i===0?'#E83A00':i===6?'#8B7355':'#b8b0ab';
-    h.push('<div style="text-align:center;font-size:10px;font-weight:800;padding:4px 0;color:'+hdrColor+';letter-spacing:.4px">'+d+'</div>');
-  });
-  h.push('</div>');
-
-  /* calendar grid */
-  h.push('<div style="display:grid;grid-template-columns:repeat(7,1fr);padding:0 10px 10px;gap:3px">');
-  for(var i=0;i<firstDay;i++) h.push('<div></div>');
-  for(var d=1;d<=dim;d++){
-    var p=yr+'-'+(mo+1<10?'0':'')+(mo+1)+'-'+(d<10?'0':'')+d;
-    var isTod=p===todayStr, isSel=p===_calSel;
+  h.push('<div class="cal-wk"><div class="cal-wk-dow" aria-hidden="true">'+DAYS.map(function(d){return '<span>'+d+'</span>'}).join('')+'</div>');
+  h.push('<div class="cal-wk-days'+anim+'" role="tablist" aria-label="วันในสัปดาห์">');
+  h.push('<span class="cal-wk-pill" aria-hidden="true" style="transform:'+_calPillTf(selI)+'"></span>');
+  for(var i=0;i<_CAL_SPAN;i++){
+    var p=_calShift(start,i), dt=new Date(p+'T12:00:00');
     var evts=eMap[p]||[];
     var hasDoc=evts.some(function(e){return e.type==='doc'});
     var hasCust=evts.some(function(e){return e.type==='cust'});
-    var col=(firstDay+d-1)%7;
-    var isSun=col===0, isSat=col===6;
-    var cellBg=isSel?'#E83A00':'transparent';
-    var hoverBg=isSat?'#F7F3EC':'#F5F3F0';
-    var dotOnSel='rgba(255,255,255,.9)';
-    var numHtml;
-    if(isTod&&!isSel){
-      numHtml='<span style="width:28px;height:28px;border-radius:50%;background:#E83A00;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:11.5px;line-height:1;flex-shrink:0">'+d+'</span>';
-    } else {
-      var tc=isSel?'#fff':isSun?'#C05440':isSat?'#8B7355':'#18120E';
-      var fw=isSel?'900':'400';
-      numHtml='<span style="font-size:11.5px;font-weight:'+fw+';color:'+tc+';line-height:1">'+d+'</span>';
-    }
+    var isSel=p===sel;
     h.push(
-      '<div onclick="_calPick(\''+p+'\')" '+
-      'style="display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:1/1;border-radius:10px;cursor:pointer;background:'+cellBg+';box-sizing:border-box;" '+
-      (!isSel?'onmouseover="this.style.background=\''+hoverBg+'\'" onmouseout="this.style.background=\''+cellBg+'\'"':'')+'>'+
-        numHtml+
-        '<div style="display:flex;gap:2px;margin-top:3px;height:5px;align-items:center">'+
-          (hasDoc?'<div style="width:4px;height:4px;border-radius:50%;background:'+(isSel?dotOnSel:'#E83A00')+'"></div>':'')+
-          (hasCust?'<div style="width:4px;height:4px;border-radius:50%;background:'+(isSel?'rgba(255,255,255,.7)':'#B8860B')+'"></div>':'')+
-        '</div>'+
+      '<div class="cal-wk-cell'+(isSel?' is-sel':'')+'">'+
+        '<button type="button" role="tab" class="cal-wk-day'+(isSel?' is-sel':'')+(p===today?' is-today':'')+'"'+
+          ' data-d="'+p+'" data-i="'+i+'" tabindex="'+(isSel?0:-1)+'" aria-selected="'+isSel+'"'+
+          ' aria-label="'+_calLongDate(p)+(p===today?' (วันนี้)':'')+(evts.length?', '+evts.length+' รายการ':'')+'"'+
+          ' onclick="_calPick(\''+p+'\')" onkeydown="_calKey(event)">'+dt.getDate()+'</button>'+
+        '<span class="cal-wk-dots" aria-hidden="true">'+
+          (hasDoc?'<i class="cal-wk-dot is-doc"></i>':'')+
+          (hasCust?'<i class="cal-wk-dot is-evt"></i>':'')+
+        '</span>'+
       '</div>'
     );
   }
-  h.push('</div>');
-
-  /* legend */
-  h.push(
-    '<div style="padding:0 16px 14px;display:flex;gap:14px">'+
-    '<div style="display:flex;align-items:center;gap:5px">'+
-      '<div style="width:5px;height:5px;border-radius:50%;background:#E83A00"></div>'+
-      '<span style="font-size:10px;color:#b0a9a4;font-weight:600">กำหนดส่งเอกสาร</span>'+
-    '</div>'+
-    '<div style="display:flex;align-items:center;gap:5px">'+
-      '<div style="width:5px;height:5px;border-radius:50%;background:#B8860B"></div>'+
-      '<span style="font-size:10px;color:#b0a9a4;font-weight:600">กิจกรรม</span>'+
-    '</div>'+
-    '</div>'
-  );
-
-  /* selected date panel */
-  if(_calSel){
-    var selEvts=eMap[_calSel]||[];
-    h.push('<div style="border-top:1px solid #F0EDE8;padding:14px 16px 16px">');
-    var selD=new Date(_calSel+'T12:00:00');
-    h.push(
-      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">'+
-        '<div style="width:4px;height:20px;border-radius:2px;background:#E83A00;flex-shrink:0"></div>'+
-        '<div style="font-size:12px;font-weight:700;color:#18120E">'+selD.toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'</div>'+
-      '</div>'
-    );
-    if(!selEvts.length){
-      h.push(
-        '<div style="text-align:center;padding:16px 0">'+
-          '<div style="font-size:26px;margin-bottom:8px">📅</div>'+
-          '<div style="font-size:11px;font-weight:700;color:#c0b9b4">ไม่มีกิจกรรมในวันนี้</div>'+
-          '<div style="font-size:10px;color:#c0b9b4;margin-top:3px">กด "+ เพิ่มกิจกรรม" เพื่อเพิ่ม</div>'+
-        '</div>'
-      );
-    } else {
-      var EVT_PER_PG=3;
-      var totalEvtPg=Math.ceil(selEvts.length/EVT_PER_PG);
-      if(_calEvtPg>=totalEvtPg) _calEvtPg=totalEvtPg-1;
-      if(_calEvtPg<0) _calEvtPg=0;
-      var pgEvts=selEvts.slice(_calEvtPg*EVT_PER_PG,(_calEvtPg+1)*EVT_PER_PG);
-      if(totalEvtPg>1){
-        var btnBase='border:none;border-radius:8px;width:28px;height:28px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;';
-        h.push(
-          '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'+
-          '<button onclick="_calEvtNav(-1)" '+(_calEvtPg===0?'disabled ':'')+'style="'+btnBase+'background:'+(_calEvtPg===0?'#F5F3F0':'#F5F3F0')+';color:'+(_calEvtPg===0?'#d0c9c4':'#6b6560')+'">◂</button>'+
-          '<span style="font-size:10px;color:#a89e99;font-weight:700">'+(_calEvtPg+1)+' / '+totalEvtPg+' ('+selEvts.length+' กิจกรรม)</span>'+
-          '<button onclick="_calEvtNav(1)" '+(_calEvtPg===totalEvtPg-1?'disabled ':'')+'style="'+btnBase+'background:#F5F3F0;color:'+(_calEvtPg===totalEvtPg-1?'#d0c9c4':'#6b6560')+'">▸</button>'+
-          '</div>'
-        );
-      }
-      pgEvts.forEach(function(e){
-        if(e.type==='doc'){
-          h.push(
-            '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:#FFF5F0;border-radius:10px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(232,58,0,.1)" '+
-            'onclick="nav(\'det\',\''+e.id+'\')" onmouseover="this.style.background=\'#FFE8DC\'" onmouseout="this.style.background=\'#FFF5F0\'">'+
-              '<div style="width:7px;height:7px;border-radius:50%;background:#E83A00;flex-shrink:0"></div>'+
-              '<div style="flex:1;min-width:0">'+
-                '<div style="font-size:11px;font-weight:700;color:#18120E;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(e.title)+'</div>'+
-                '<div style="font-size:10px;color:#a89e99;margin-top:3px;display:flex;align-items:center;gap:4px">'+esc(e.num)+' · '+sBadge(e.status)+'</div>'+
-              '</div>'+
-              '<div style="color:#c0b9b4;font-size:14px;flex-shrink:0">›</div>'+
-            '</div>'
-          );
-        } else {
-          h.push(
-            '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:#FBF6EB;border-radius:10px;margin-bottom:6px;border:1px solid rgba(184,134,11,.15)">'+
-              '<div style="width:7px;height:7px;border-radius:50%;background:#B8860B;flex-shrink:0"></div>'+
-              '<div style="flex:1;min-width:0;font-size:11px;font-weight:700;color:#18120E;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(e.title)+(e.priv?' <span style="color:#a89e99;font-weight:600">(ส่วนตัว)</span>':'')+'</div>'+
-              '<button onclick="_calDelEvt(\''+e.eid+'\')" style="background:none;border:none;color:#c0b9b4;cursor:pointer;padding:2px;line-height:1;flex-shrink:0;display:inline-flex;align-items:center" title="ลบ">'+svg('x',13)+'</button>'+
-            '</div>'
-          );
-        }
-      });
-    }
-    h.push('</div>');
-  }
-
-  h.push('</div>');
-  return h.join('')
+  h.push('</div></div>');
+  h.push('<div class="cal-panel" role="tabpanel" aria-label="'+_calLongDate(sel)+'">'+_calPanelHtml(sel,_calAnimDir)+'</div>');
+  h.push('</section>');
+  return h.join('');
 }
 
 /* ─── DASHBOARD ─── */
@@ -410,7 +411,9 @@ async function vDash(){
   /* หัวการ์ดอยู่ในการ์ดเดียวกับรายการ (เดิมลอยอยู่นอกการ์ด ไม่ตรงกับปฏิทินข้าง ๆ)
      แถว: ไอคอนตามประเภท · ชื่อเรื่อง + เลขที่/ประเภท/วันที่ · สถานะ — เลขที่ย้ายลงบรรทัดรอง
      เพราะชิปเลขที่กว้างไม่เท่ากันทำให้ชื่อเรื่องแต่ละแถวเริ่มไม่ตรงกัน */
-  var recent=docs.slice(0,5);
+  /* 5 แถวแรกแสดงเสมอ · แถวที่ 6–10 อยู่ใน .recent-more ซึ่งกินเฉพาะที่ว่างที่เหลือเมื่อปฏิทินข้าง ๆ สูงกว่า
+     และแสดงเฉพาะแถวที่พอดีทั้งแถว (styles.css) — เดิมการ์ดถูกยืดให้สูงเท่าปฏิทิน ด้านล่างจึงเป็นพื้นขาวว่าง */
+  var recent=docs.slice(0,5), recentMore=docs.slice(5,10);
   html.push('<div class="recent-card">');
   html.push(
     '<div class="recent-head">'+
@@ -423,11 +426,10 @@ async function vDash(){
   );
   if(recent.length){
     html.push('<div class="recent-cols" aria-hidden="true"><span></span><span>เอกสาร</span><span>สถานะ</span><span>อัปเดตล่าสุด</span><span></span></div>');
-    html.push('<div class="recent-list">');
-    recent.forEach(function(d){
+    var _recentRow=function(d){
       var isMyTask=_myActiveIds2.indexOf(d.id)!==-1;
       var _ic=d.doc_type==='incoming'?'is-in':'is-out';
-      html.push(
+      return (
         '<div class="recent-row'+(isMyTask?' is-mine':'')+'" data-action="nav" data-view="det" data-id="'+d.id+'">'+
           '<div class="recent-ico '+_ic+'">'+svg('doc',18)+'</div>'+
           '<div class="recent-main">'+
@@ -444,8 +446,9 @@ async function vDash(){
           '<div class="recent-chev" aria-hidden="true">'+svg('chevron-right',18)+'</div>'+
         '</div>'
       );
-    });
-    html.push('</div>');
+    };
+    html.push('<div class="recent-list">'+recent.map(_recentRow).join('')+'</div>');
+    if(recentMore.length) html.push('<div class="recent-more"><span class="recent-more-pad"></span>'+recentMore.map(_recentRow).join('')+'</div>');
   } else {
     html.push(
       '<div style="padding:56px 24px;text-align:center;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center">'+
@@ -462,7 +465,8 @@ async function vDash(){
   /* ── RIGHT col: Calendar ── */
   _calDocs=docs;
   await _loadEvtsDB();
-  html.push('<div id="cal-widget">'+_buildCal(docs)+'</div>');
+  _calSel=''; _calStart=''; _calAnimDir=0; /* เข้าหน้าภาพรวมทุกครั้งเริ่มที่สัปดาห์นี้ วันนี้ */
+  html.push('<div id="cal-widget">'+_buildCal()+'</div>');
 
   html.push('</div>'); /* 2-col grid */
 
@@ -478,12 +482,15 @@ async function vDash(){
 
 /* ─── PROJECT SUMMARY ─── */
 function _projYearNav(delta){_projYear+=delta;_renderProjSummary();}
+function _projMoreLbl(n,open){
+  return open?'ย่อรายการ '+svg('chevron-up',15):'แสดงอีก '+(n-_PROJ_ROWS)+' โครงการ '+svg('chevron-down',15);
+}
 function _projToggleRows(n){
   var rows=document.querySelectorAll('#proj-summary-widget [data-proj-extra]');
   var open=rows.length&&rows[0].style.display==='none';
   rows.forEach(function(r){r.style.display=open?'':'none'});
   var b=$e('proj-more-btn');
-  if(b) b.textContent=open?'ย่อ':'แสดงทั้งหมด ('+n+' โครงการ)';
+  if(b){ b.innerHTML=_projMoreLbl(n,open); b.setAttribute('aria-expanded',open?'true':'false'); }
 }
 async function _renderProjSummary(){
   var el=$e('proj-summary-widget');
@@ -524,25 +531,26 @@ async function _buildProjSummary(){
   var totalDone=yearDocs.filter(function(d){return d.status==='completed';}).length;
   var pct=total>0?Math.round(totalDone/total*100):0;
 
+  /* โครงเดียวกับการ์ด "เอกสารล่าสุด": หัวการ์ดสีขาว · ภาพรวมทั้งปีอยู่ใต้หัว (เดิมอยู่ท้ายการ์ด ต้องเลื่อนลงไปดู)
+     · แถวเป็น grid สัดส่วนคงที่ — เดิมเป็นตารางที่ชื่อโครงการกินเกือบทั้งแถว ตัวเลข/สถานะ/วันที่อัดอยู่ขอบขวา
+     · "เสร็จสิ้น/ทั้งหมด" แทนคอลัมน์ตัวเลขใหญ่ที่ซ้ำกับตัวหารของ "8/19 เสร็จสิ้น"
+     · จัดตามความกว้างของการ์ด (container query ใน styles.css) */
   var h=[];
+  h.push('<div class="proj-card">');
   h.push(
-    '<div class="card" style="margin-bottom:0">'+
-    '<div class="card-head">'+
-      '<div style="width:28px;height:28px;border-radius:9px;background:#FFF3EE;display:flex;align-items:center;justify-content:center;color:#E83A00;flex-shrink:0">'+svg('folder',14)+'</div>'+
+    '<div class="proj-head">'+
       '<div style="min-width:0">'+
-        '<span class="card-head-title">สรุปโครงการประจำปี</span>'+
-        '<div style="font-size:11px;color:#a89e99;margin-top:2px">'+
-          (total>0?total+' เอกสาร · '+groups.length+' โครงการ':'ยังไม่มีข้อมูลโครงการ')+' · ปีพ.ศ. '+_projYear+
-        '</div>'+
+        '<div class="recent-title">สรุปโครงการประจำปี</div>'+
+        '<div class="recent-sub">'+(total>0?groups.length+' โครงการ · '+total+' เอกสาร':'ยังไม่มีข้อมูลโครงการ')+'</div>'+
       '</div>'+
-      '<div style="margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+
-        '<div style="display:flex;align-items:center;background:#F5F3F0;border-radius:10px;padding:3px 6px;gap:2px">'+
-          '<button onclick="_projYearNav(-1)" style="width:26px;height:26px;border-radius:7px;background:none;border:none;cursor:pointer;color:#6b6560;font-size:16px;display:flex;align-items:center;justify-content:center;line-height:1">‹</button>'+
-          '<span style="font-size:12px;font-weight:800;color:#18120E;padding:0 6px;white-space:nowrap">พ.ศ. '+_projYear+'</span>'+
-          '<button onclick="_projYearNav(1)" style="width:26px;height:26px;border-radius:7px;background:none;border:none;cursor:pointer;color:#6b6560;font-size:16px;display:flex;align-items:center;justify-content:center;line-height:1">›</button>'+
+      '<div class="proj-head-acts">'+
+        '<div class="proj-year">'+
+          '<button type="button" class="btn-line is-icon" onclick="_projYearNav(-1)" aria-label="ปีก่อนหน้า">'+svg('chevron-left',16)+'</button>'+
+          '<span>พ.ศ. '+_projYear+'</span>'+
+          '<button type="button" class="btn-line is-icon" onclick="_projYearNav(1)" aria-label="ปีถัดไป">'+svg('chevron-right',16)+'</button>'+
         '</div>'+
-        (total>0?'<button id="proj-dl-btn" onclick="_downloadStatProjPdf('+(_projYear-543)+',\'proj-dl-btn\')" class="btn btn-primary sm" title="รวมไฟล์ฉบับลงนามครบของทุกเอกสารที่เสร็จสิ้นในปีนี้ เป็น PDF ไฟล์เดียว">'+
-          svg('doc',12)+' ดาวน์โหลดไฟล์ลงนาม (PDF รวม)</button>':'')+
+        (total>0?'<button type="button" id="proj-dl-btn" class="btn-line" onclick="_downloadStatProjPdf('+(_projYear-543)+',\'proj-dl-btn\')" title="รวมไฟล์ฉบับลงนามครบของทุกเอกสารที่เสร็จสิ้นในปีนี้ เป็น PDF ไฟล์เดียว">'+
+          svg('dn',15)+' ดาวน์โหลดไฟล์ลงนาม (PDF รวม)</button>':'')+
       '</div>'+
     '</div>'
   );
@@ -551,60 +559,43 @@ async function _buildProjSummary(){
     h.push(
       '<div class="card-empty">'+
         '<div style="width:64px;height:64px;border-radius:16px;background:#F5F3F0;display:flex;align-items:center;justify-content:center;color:#6b6560;margin:0 auto 14px">'+svg('doc',30)+'</div>'+
-        '<div class="card-empty-text" style="color:#c0b9b4">ไม่มีข้อมูลโครงการในปี พ.ศ. '+_projYear+'</div>'+
+        '<div class="card-empty-text" style="color:#8c8279">ไม่มีข้อมูลโครงการในปี พ.ศ. '+_projYear+'</div>'+
       '</div>'
     );
-  } else {
+    h.push('</div>');
+    return h.join('');
+  }
+
+  h.push(
+    '<div class="proj-overall">'+
+      '<span class="proj-overall-pct">'+pct+'%</span>'+
+      '<div class="proj-bar" role="progressbar" aria-label="เอกสารเสร็จสิ้นทั้งปี" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div>'+
+      '<span class="proj-overall-txt">เสร็จสิ้น <b>'+totalDone+'</b> จาก '+total+' เอกสาร</span>'+
+    '</div>'
+  );
+  h.push('<div class="proj-cols" aria-hidden="true"><span>#</span><span>โครงการ / กิจกรรม</span><span>เสร็จสิ้น / ทั้งหมด</span><span>สถานะล่าสุด</span><span>อัปเดตล่าสุด</span></div>');
+  h.push('<div class="proj-list">');
+  groups.forEach(function(g,i){
+    var cntDone=g.docs.filter(function(d){return d.status==='completed';}).length;
+    var allDone=cntDone===g.docs.length;
+    var gPct=Math.round(cntDone/g.docs.length*100);
     h.push(
-      '<div class="tbl-wrap"><table>'+
-      '<thead><tr>'+
-        '<th style="text-align:left;width:32px">#</th>'+
-        '<th style="text-align:left">ชื่อโครงการ / กิจกรรม</th>'+
-        '<th style="text-align:right;width:80px">เอกสาร</th>'+
-        '<th style="text-align:center;width:140px">สถานะล่าสุด</th>'+
-        '<th style="text-align:right;width:90px">วันที่</th>'+
-      '</tr></thead><tbody>'
-    );
-    groups.forEach(function(g,i){
-      var _extra=i>=_PROJ_ROWS;
-      var cntDone=g.docs.filter(function(d){return d.status==='completed';}).length;
-      var allDone=cntDone===g.docs.length;
-      var gPct=Math.round(cntDone/g.docs.length*100);
-      var gCl=allDone?'#16A34A':'#D97706';
-      h.push(
-        '<tr'+(_extra?' data-proj-extra style="display:none"':'')+'>'+
-          '<td style="font-size:12px;color:#c0b9b4;font-weight:600">'+(i+1)+'</td>'+
-          '<td>'+
-            '<div style="font-size:13px;font-weight:700;color:#18120E;margin-bottom:5px">'+esc(g.name)+'</div>'+
-            '<div style="display:flex;align-items:center;gap:6px">'+
-              '<div style="width:44px;height:4px;border-radius:99px;background:#EBEBEB;overflow:hidden;flex-shrink:0">'+
-                '<div style="height:100%;width:'+gPct+'%;background:'+gCl+';border-radius:99px"></div>'+
-              '</div>'+
-              '<span style="font-size:10px;font-weight:700;color:'+gCl+'">'+cntDone+'/'+g.docs.length+' เสร็จสิ้น</span>'+
-            '</div>'+
-          '</td>'+
-          '<td style="text-align:right;font-size:18px;font-weight:900;color:#18120E">'+g.docs.length+'</td>'+
-          '<td class="proj-status-td" style="text-align:center">'+sBadge(g.latestStatus)+'</td>'+
-          '<td style="text-align:right;font-size:11px;color:#a89e99">'+fd(g.latestDate)+'</td>'+
-        '</tr>'
-      );
-    });
-    h.push('</tbody></table></div>');
-    if(groups.length>_PROJ_ROWS){
-      h.push('<div style="padding:8px 20px;border-top:1px solid #F5F3F0;text-align:center">'+
-        '<button id="proj-more-btn" class="btn btn-ghost sm" onclick="_projToggleRows('+groups.length+')">แสดงทั้งหมด ('+groups.length+' โครงการ)</button>'+
-      '</div>');
-    }
-    h.push(
-      '<div style="padding:14px 20px;border-top:1px solid #F5F3F0;background:#FAFAF8">'+
-        '<div style="height:7px;background:#EBEBEB;border-radius:99px;overflow:hidden;margin-bottom:6px">'+
-          '<div style="height:100%;width:'+pct+'%;background:linear-gradient(90deg,#16A34A,#22C55E);border-radius:99px"></div>'+
+      '<div class="proj-row'+(allDone?' is-done':'')+'"'+(i>=_PROJ_ROWS?' data-proj-extra style="display:none"':'')+'>'+
+        '<span class="proj-idx">'+(i+1)+'</span>'+
+        '<div class="proj-name" title="'+esc(g.name)+'">'+esc(g.name)+'</div>'+
+        '<div class="proj-prog">'+
+          '<div class="proj-bar" aria-hidden="true"><i style="width:'+gPct+'%"></i></div>'+
+          '<span class="proj-cnt"><span><b>'+cntDone+'</b>/'+g.docs.length+'</span>'+(allDone?svg('ok',14):'')+'</span>'+
         '</div>'+
-        '<div style="display:flex;justify-content:flex-end;font-size:11px;color:#16A34A;font-weight:800">'+
-          totalDone+'/'+total+' เสร็จสิ้น ('+pct+'%)'+
-        '</div>'+
+        '<div class="proj-status">'+sBadge(g.latestStatus)+'</div>'+
+        '<div class="proj-date">'+fd(g.latestDate)+'</div>'+
       '</div>'
     );
+  });
+  h.push('</div>');
+  if(groups.length>_PROJ_ROWS){
+    h.push('<button type="button" id="proj-more-btn" class="proj-more" aria-expanded="false" onclick="_projToggleRows('+groups.length+')">'+
+      _projMoreLbl(groups.length,false)+'</button>');
   }
   h.push('</div>');
   return h.join('');
@@ -911,7 +902,7 @@ function _rOpsWatch(d){
     '<span class="al-icon" style="margin-top:2px">'+svg('warn',14)+'</span>'+
     '<div><div style="font-weight:700;margin-bottom:4px">งานเบื้องหลังของระบบต้องการความสนใจ</div>'+
     '<ul style="margin:0;padding-left:18px">'+lines.map(function(l){return '<li>'+l+'</li>'}).join('')+'</ul>'+
-    (macIssue?'<div style="font-size:12px;opacity:.85;margin-top:6px">งานย้ายไฟล์/สำรองข้อมูลรันบน Mac ของผู้ดูแลระบบเท่านั้น — เปิดเครื่องทิ้งไว้ให้มันทำต่อ (launchd รันรอบที่พลาดให้ทันทีที่เครื่องตื่น) · รายละเอียดใน supabase/install-archive-launchd.sh --status</div>':'')+
+    (macIssue?'<div style="font-size:12px;opacity:.85;margin-top:6px">งานเหล่านี้ทำงานบนเครื่อง Mac ของผู้ดูแลระบบเท่านั้น — กรุณาแจ้งผู้ดูแลระบบให้เปิดเครื่องและต่ออินเทอร์เน็ตทิ้งไว้ ระบบจะทำรอบที่ค้างให้เองโดยอัตโนมัติ</div>':'')+
     '</div></div>';
 }
 

@@ -43,23 +43,25 @@ function rWfPeople(){
     if(s.locked){
       // ขั้นตอนบังคับตาม flow ระบบ: ชื่อขั้นฟิก ลบ/สลับลำดับไม่ได้ — เปลี่ยนตัวบุคคลได้
       // ขั้นที่ผู้ใช้กดเพิ่มเอง (s.extra เช่น อาจารย์ที่ปรึกษาท่านที่ 2) ลบได้
-      var body;
+      var body, below='';
       if(s.formSelf){
         body='<div style="display:flex;align-items:center;flex-wrap:wrap"><span style="font-size:13.5px;font-weight:600;color:#1A1612;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.005em">'+nm+'</span></div>'+
           '<span style="font-size:11.5px;font-weight:500;color:'+roleColor+';margin-top:3px;display:inline-block">'+esc(s.step_name)+' (ผู้จัดทำลงนามยืนยันอีกครั้ง)</span>';
       }else{
-        body='<div style="font-size:12px;font-weight:600;color:'+roleColor+';margin-bottom:5px">'+esc(s.step_name)+(s.extra?' <span style="font-weight:500;color:#9A8F84">(เพิ่มเติม)</span>':'')+'</div>'+
-          '<select class="fi" style="font-size:12.5px;padding:7px 10px" onchange="_setWfAssignee('+i+',this.value)">'+_wfPersonOptsHtml(s.assigned_to||'','— เลือก'+s.step_name+' —')+'</select>'+
+        body='<div style="font-size:12.5px;font-weight:600;color:'+roleColor+'">'+esc(s.step_name)+(s.extra?' <span style="font-weight:500;color:#9A8F84">(เพิ่มเติม)</span>':'')+'</div>';
+        /* ช่องเลือกคนอยู่แถวล่างเต็มความกว้างการ์ด — เดิมอยู่ข้างปุ่มเลื่อน/ลบ ชื่อถูกตัดกลางคำ */
+        below='<select class="fi" style="font-size:12.5px;padding:7px 10px" onchange="_setWfAssignee('+i+',this.value)">'+_wfPersonOptsHtml(s.assigned_to||'','— เลือก'+s.step_name+' —')+'</select>'+
           (!s.assigned_to?'<div style="font-size:11px;color:#C77A1A;margin-top:4px">'+svg('warn',11)+' ยังไม่ได้เลือกผู้ลงนาม</div>':'');
       }
       // ขั้นที่ระบบเติมให้ลบได้เช่นกัน (ยกเว้นขั้นแรก = ผู้จัดทำ) — locked แปลว่า "ระบบเติมให้" ไม่ใช่ "ห้ามลบ"
       var tail=i===0?'':
         '<button style="width:32px;height:32px;border-radius:10px;border:1px solid #EAE4D8;background:#FFFDFA;display:flex;align-items:center;justify-content:center;color:#9A8F84;cursor:pointer;flex-shrink:0;transition:color .15s ease,border-color .15s ease,background-color .15s ease" onmouseover="this.style.color=\'#D04444\';this.style.borderColor=\'#F2C3C3\';this.style.background=\'#FCEAEA\'" onmouseout="this.style.color=\'#9A8F84\';this.style.borderColor=\'#EAE4D8\';this.style.background=\'#FFFDFA\'" data-action="rmWfPerson" data-id="'+i+'" title="ลบขั้นตอนนี้">'+svg('x',14)+'</button>';
-      return '<div style="display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid '+cardBd+';background:'+cardBg+';border-radius:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(26,22,18,.03)">'+
+      return '<div style="display:flex;flex-wrap:wrap;align-items:'+(below?'center':'flex-start')+';gap:'+(below?'10px 12px':'12px')+';padding:14px 16px;border:1px solid '+cardBd+';background:'+cardBg+';border-radius:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(26,22,18,.03)">'+
         numBadge+
         '<div style="flex:1;min-width:0">'+body+'</div>'+
         _wfMoveBtns(i)+
         tail+
+        (below?'<div style="flex-basis:100%;min-width:0">'+below+'</div>':'')+
       '</div>';
     }
     var actionBtn=i===0?'':

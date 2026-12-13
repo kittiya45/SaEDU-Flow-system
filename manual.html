@@ -1236,7 +1236,7 @@
     <a class="nav-item" href="#workflow" data-roles="student teacher staff"><svg class="icon"><use href="#i-workflow"/></svg> ขั้นตอนการอนุมัติ</a>
     <a class="nav-item" href="#approve" data-roles="student teacher staff"><svg class="icon"><use href="#i-check-circle"/></svg> อนุมัติ / ลงนาม</a>
     <a class="nav-item" href="#numbering" data-roles="student teacher staff"><svg class="icon"><use href="#i-pen"/></svg> ออกเลขหนังสือ</a>
-    <a class="nav-item" href="#reject" data-roles="student teacher staff"><svg class="icon"><use href="#i-undo"/></svg> ส่งคืน / ดึงกลับ</a>
+    <a class="nav-item" href="#reject" data-roles="student teacher staff"><svg class="icon"><use href="#i-undo"/></svg> ส่งคืน / ดึงกลับ / ฉบับแก้ไข</a>
     <a class="nav-item" href="#forward" data-roles="student teacher staff"><svg class="icon"><use href="#i-send"/></svg> ส่งต่อเอกสาร</a>
     <a class="nav-item" href="#ack" data-roles="student teacher staff"><svg class="icon"><use href="#i-eye"/></svg> รับทราบเอกสาร</a>
     <a class="nav-item" href="#notif" data-roles="student teacher staff"><svg class="icon"><use href="#i-bell"/></svg> การแจ้งเตือน</a>
@@ -1307,7 +1307,7 @@
         <div class="hero-meta-item"><svg class="icon-sm"><use href="#i-shield"/></svg> สำหรับทุกบทบาทผู้ใช้</div>
       </div>
     </div>
-    <div class="hero-version">เวอร์ชัน 2569 · อัปเดต กันยายน 2569</div>
+    <div class="hero-version">เวอร์ชัน 2569 · อัปเดต ธันวาคม 2569</div>
   </div>
 
   <div class="content">
@@ -1329,7 +1329,7 @@
         <a class="toc-link" href="#workflow"><svg><use href="#i-chevron-right"/></svg> ขั้นตอนการอนุมัติ</a>
         <a class="toc-link" href="#approve"><svg><use href="#i-chevron-right"/></svg> อนุมัติ / ลงนาม</a>
         <a class="toc-link" href="#numbering"><svg><use href="#i-chevron-right"/></svg> ออกเลขหนังสือ</a>
-        <a class="toc-link" href="#reject"><svg><use href="#i-chevron-right"/></svg> ส่งคืน / ดึงกลับ</a>
+        <a class="toc-link" href="#reject"><svg><use href="#i-chevron-right"/></svg> ส่งคืน / ดึงกลับ / ฉบับแก้ไข</a>
         <a class="toc-link" href="#forward"><svg><use href="#i-chevron-right"/></svg> ส่งต่อเอกสาร</a>
         <a class="toc-link" href="#ack"><svg><use href="#i-chevron-right"/></svg> รับทราบเอกสาร</a>
         <a class="toc-link" href="#notif"><svg><use href="#i-chevron-right"/></svg> การแจ้งเตือน</a>
@@ -1396,7 +1396,7 @@
 
           <div class="flow-rejected" style="margin-top:12px">
             <svg class="icon"><use href="#i-undo"/></svg>
-            <span>ส่งคืนแก้ไข → ผู้จัดทำแก้ไขแล้วส่งใหม่ → กลับเข้าสู่ขั้นตอนอนุมัติอีกครั้ง</span>
+            <span>ส่งคืนแก้ไข / ดึงกลับ → ผู้จัดทำแก้ไขแล้วกด “ส่งฉบับแก้ไข” → เดินเรื่องต่อในเอกสารเดิม (ลายเซ็นเดิมไม่หาย ใช้เลขหนังสือเดิม)</span>
           </div>
 
           <p style="font-size:13.5px;font-weight:700;margin:18px 0 8px;color:var(--ink-900)">ถ้าส่งต่อให้เจ้าหน้าที่กิจการนิสิต (เลือกได้ตอนออกเลข)</p>
@@ -2216,11 +2216,11 @@
           <!-- ส่งคืน -->
           <div class="flow-rejected">
             <svg class="icon"><use href="#i-undo"/></svg>
-            <span>ส่งคืนแก้ไข → กลับไปที่ผู้จัดทำเอกสารโดยตรงเสมอ (ไม่ว่าจะถูกตีกลับจากขั้นตอนใด) → ผู้จัดทำแก้ไขแล้วส่งใหม่</span>
+            <span>ส่งคืนแก้ไข → กลับไปที่ผู้จัดทำเอกสารโดยตรงเสมอ (ไม่ว่าจะถูกตีกลับจากขั้นตอนใด) → ผู้จัดทำแก้ไขแล้วกด “ส่งฉบับแก้ไข” → กลับไปที่ผู้ส่งคืน หรือให้ลงนามใหม่ทั้งหมด</span>
           </div>
           <div class="al al-info" style="margin-top:10px;margin-bottom:0">
             <svg class="icon"><use href="#i-info"/></svg>
-            <span>ถ้ามีผู้อนุมัติคนก่อนหน้าเซ็นไปแล้ว (เช่น คนที่ 2, 3 ในกรณีที่คนที่ 4 ตีกลับ) ระบบจะส่งอีเมล <strong>แจ้งเพื่อทราบเท่านั้น</strong> ให้คนเหล่านั้นด้วย — ไม่ต้องดำเนินการอะไรเพิ่ม</span>
+            <span>ผู้ที่ลงนามไปก่อนแล้ว (เช่น คนที่ 2, 3 ในกรณีที่คนที่ 4 ตีกลับ) <strong>ไม่ต้องลงนามซ้ำ</strong> ถ้าผู้จัดทำแก้บนไฟล์ที่ลงนามแล้ว — ยกเว้นผู้ส่งคืนกำหนดให้ลงนามใหม่ทั้งหมด ดูรายละเอียดที่ <a href="#reject">ส่งคืน / ดึงกลับ / ฉบับแก้ไข</a></span>
           </div>
         </div>
       </div>
@@ -2591,15 +2591,52 @@
       </div>
     </section>
 
-    <!-- ── 8. REJECT ── -->
+    <!-- ── 8. REJECT / REVISION ── -->
     <section class="section" id="reject" data-roles="student teacher staff">
       <div class="section-header">
         <div class="section-icon" style="background: var(--red-50); color: var(--red-500);">
           <svg><use href="#i-undo"/></svg>
         </div>
         <div>
-          <h2>ส่งคืนแก้ไข / ดึงกลับ</h2>
-          <p>เมื่อเอกสารต้องการการแก้ไขก่อนอนุมัติ หรือผู้สร้างต้องการดึงร่างกลับ</p>
+          <h2>ส่งคืนแก้ไข / ดึงกลับ / ส่งฉบับแก้ไข</h2>
+          <p>เอกสารที่ต้องแก้ กลับมาให้ผู้จัดทำแก้แล้วส่งต่อในเอกสารฉบับเดิม — ลายเซ็นที่ได้แล้วไม่หาย และใช้เลขหนังสือเดิม</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-head-icon" style="background: var(--orange-50); color: var(--orange-500);">
+            <svg><use href="#i-workflow"/></svg>
+          </div>
+          ภาพรวมรอบแก้ไข (หนังสือขาออก)
+        </div>
+        <div class="card-body">
+          <div class="flow" style="flex-wrap:wrap;gap:6px">
+            <div class="flow-step">
+              <div class="flow-icon"><svg class="icon-sm"><use href="#i-undo"/></svg></div>
+              <div>ส่งคืน / ดึงกลับ<small>ผู้ลงนาม เจ้าหน้าที่ หรือผู้จัดทำเอง</small></div>
+            </div>
+            <span class="flow-arrow"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+            <div class="flow-step active">
+              <div class="flow-icon"><svg class="icon-sm"><use href="#i-edit"/></svg></div>
+              <div>ผู้จัดทำแก้ไข<small>แก้บนไฟล์เดิม หรืออัปโหลดฉบับแก้ไข</small></div>
+            </div>
+            <span class="flow-arrow"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+            <div class="flow-step active">
+              <div class="flow-icon"><svg class="icon-sm"><use href="#i-upload"/></svg></div>
+              <div>ส่งฉบับแก้ไข<small>เลือกว่าต้องลงนามใหม่หรือไม่</small></div>
+            </div>
+            <span class="flow-arrow"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+            <div class="flow-step done">
+              <div class="flow-icon"><svg class="icon-sm"><use href="#i-check"/></svg></div>
+              <div>เดินเรื่องต่อ<small>เลขหนังสือเดิม · แจ้งผู้ส่งคืนแล้ว</small></div>
+            </div>
+          </div>
+          <ul class="list" style="margin-top:14px">
+            <li><strong>ลายเซ็นที่ได้แล้วไม่หาย</strong> — ถ้าผู้จัดทำแก้บนไฟล์ที่ลงนามแล้ว ผู้ที่ลงนามไปก่อนไม่ต้องลงนามซ้ำ เอกสารกลับไปที่ผู้ส่งคืนได้เลย</li>
+            <li><strong>ใช้เลขหนังสือและวันที่เดิม</strong> — เอกสารที่ออกเลขไปแล้วไม่ต้องออกเลขใหม่ ผู้จัดทำกด “ประทับเลขเดิม” แทน</li>
+            <li><strong>ผู้ส่งคืนได้รับแจ้งเสมอ</strong> เมื่อผู้จัดทำส่งฉบับแก้ไข พร้อมข้อความว่าแก้อะไรไปบ้าง</li>
+          </ul>
         </div>
       </div>
 
@@ -2608,35 +2645,100 @@
           <div class="card-head-icon" style="background: var(--red-50); color: var(--red-500);">
             <svg><use href="#i-undo"/></svg>
           </div>
-          ขั้นตอน (สำหรับผู้อนุมัติ)
+          ส่งคืนแก้ไข (สำหรับผู้ลงนาม)
         </div>
         <div class="card-body">
           <div class="steps">
             <div class="step">
               <div class="step-num">1</div>
               <div class="step-content">
-                <h4>กดปุ่ม "ส่งคืนแก้ไข"</h4>
-                <p>ที่หน้ารายละเอียดเอกสาร</p>
+                <h4>กดปุ่ม “ส่งคืนแก้ไข”</h4>
+                <p>ที่หน้ารายละเอียดเอกสาร เมื่อถึงคิวลงนามของท่าน</p>
               </div>
             </div>
             <div class="step">
               <div class="step-num">2</div>
               <div class="step-content">
-                <h4>เลือกส่วนที่ต้องแก้ไข (บังคับ)</h4>
-                <p>เลือกจากรายการ เช่น "ชื่อเรื่อง", "ไฟล์แนบ", "รายละเอียด"</p>
+                <h4>เลือกส่วนที่ต้องแก้ไข (บังคับ) และอธิบายรายละเอียด</h4>
+                <p>เลือกจากรายการ เช่น “เนื้อหาเอกสาร”, “ไฟล์แนบ” แล้วพิมพ์ให้ชัดว่าต้องแก้ตรงไหน · แนบไฟล์ที่วง/ไฮไลต์จุดแก้ไขได้ (PDF หรือรูปภาพ)</p>
               </div>
             </div>
             <div class="step">
               <div class="step-num">3</div>
               <div class="step-content">
-                <h4>ระบุหมายเหตุ (ถ้ามี)</h4>
-                <p>อธิบายสิ่งที่ต้องแก้ไขอย่างชัดเจน</p>
+                <h4>เลือกว่า “ต้องให้ลงนามใหม่ทั้งหมด” หรือไม่</h4>
+                <p><strong>ไม่เลือก (ปกติ)</strong> — ผู้จัดทำแก้แล้วส่งกลับมาที่ท่านได้เลย ผู้ที่ลงนามก่อนหน้าไม่ต้องลงนามซ้ำ · <strong>เลือก</strong> — เมื่อสิ่งที่ต้องแก้กระทบเนื้อหาที่คนก่อนหน้าอนุมัติไปแล้ว ฉบับแก้ไขต้องผ่านทุกคนใหม่ตั้งแต่ขั้นที่ 2</p>
+              </div>
+            </div>
+            <div class="step">
+              <div class="step-num">4</div>
+              <div class="step-content">
+                <h4>กด “ยืนยันส่งคืน” แล้วรอฉบับแก้ไข</h4>
+                <p>เมื่อผู้จัดทำส่งฉบับแก้ไข ท่านจะได้อีเมล <strong>“📝 ผู้จัดทำแก้ไขแล้ว”</strong> หรือถ้าเอกสารกลับมาถึงคิวท่านพอดี จะได้ <strong>“✍️ รอท่านลงนาม (ฉบับแก้ไข)”</strong> ทางอีเมลและ LINE — ทั้งสองแบบระบุสิ่งที่ผู้จัดทำแก้ไขไว้ด้วย</p>
               </div>
             </div>
           </div>
           <div class="al al-warn" style="margin-top:14px">
             <svg class="icon"><use href="#i-alert"/></svg>
-            <span>ระบบจะส่งอีเมลแจ้ง <strong>ผู้จัดทำ</strong> ทันทีพร้อมระบุส่วนที่ต้องแก้ไข — ไม่ว่าจะถูกตีกลับจากขั้นตอนใดก็ตาม เอกสารจะกลับไปที่ผู้จัดทำโดยตรงเสมอ ส่วนผู้อนุมัติคนก่อนหน้า (ถ้ามี) ไม่ได้รับแจ้ง — จะได้รับแจ้งอีกครั้งเมื่อเอกสารเวียนกลับมาถึงคิวของท่าน</span>
+            <span>ไม่ว่าจะส่งคืนจากขั้นตอนใด เอกสารจะกลับไปที่ <strong>ผู้จัดทำ</strong> โดยตรงเสมอ และผู้จัดทำได้อีเมลแจ้งทันทีพร้อมส่วนที่ต้องแก้ไข · ระหว่างผู้จัดทำแก้ไข หน้าเอกสารของท่านจะแสดง “อยู่ระหว่างผู้จัดทำแก้ไข”</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card role-content" data-roles="staff">
+        <div class="card-head">
+          <div class="card-head-icon" style="background: var(--red-50); color: var(--red-500);">
+            <svg><use href="#i-undo"/></svg>
+          </div>
+          ส่งคืนแก้ไข (สำหรับเจ้าหน้าที่)
+        </div>
+        <div class="card-body">
+          <p style="margin-bottom:12px">เจ้าหน้าที่ส่งเอกสารที่ออกเลขแล้วกลับไปให้ผู้จัดทำแก้ได้ <strong>ทั้งก่อนกดรับ และหลังรับแล้วระหว่างรอยื่นในระบบมหาวิทยาลัย</strong></p>
+          <div class="steps">
+            <div class="step">
+              <div class="step-num">1</div>
+              <div class="step-content">
+                <h4>กดปุ่มส่งคืน</h4>
+                <p>ยังไม่กดรับ — ปุ่ม <strong>“ไม่อนุมัติ / ส่งคืน”</strong> ที่หน้ารายละเอียด (หรือ “ไม่รับ” ในรายการเอกสาร) · รับแล้ว (สถานะ <strong>รอเจ้าหน้าที่ยื่นในระบบ</strong>) — ปุ่ม <strong>“ส่งคืนแก้ไข”</strong></p>
+              </div>
+            </div>
+            <div class="step">
+              <div class="step-num">2</div>
+              <div class="step-content">
+                <h4>ระบุสิ่งที่ต้องแก้ไข (บังคับ)</h4>
+                <p>เลือก <strong>“ต้องให้ลงนามใหม่ทั้งหมด”</strong> เมื่อสิ่งที่ต้องแก้กระทบเนื้อหาที่ผู้ลงนามอนุมัติไปแล้ว — ถ้าไม่เลือก ผู้จัดทำแก้แล้วส่งกลับมาที่คิวเจ้าหน้าที่ได้โดยไม่ต้องผ่านผู้ลงนามอีก</p>
+              </div>
+            </div>
+            <div class="step">
+              <div class="step-num">3</div>
+              <div class="step-content">
+                <h4>กด “ส่งคืนผู้จัดทำ”</h4>
+                <p>ลายเซ็นทั้งหมดและ<strong>เลขหนังสือ/วันที่เดิม</strong>ยังคงอยู่ · เมื่อผู้จัดทำส่งฉบับแก้ไขและประทับเลขเดิมแล้ว เอกสารจะกลับเข้าคิวกลุ่มเจ้าหน้าที่ตามปกติ และท่านได้อีเมลแจ้งว่าผู้จัดทำแก้ไขแล้ว</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-head-icon" style="background: var(--amber-50); color: var(--amber-500);">
+            <svg><use href="#i-undo"/></svg>
+          </div>
+          ดึงกลับมาแก้ไข (สำหรับผู้จัดทำ)
+        </div>
+        <div class="card-body">
+          <p style="margin-bottom:12px">ผู้จัดทำเห็นจุดผิดเอง ไม่ต้องรอให้ใครส่งคืน — กด <strong>“ดึงกลับมาแก้ไข”</strong> ที่หน้ารายละเอียด แล้วยืนยัน เอกสารจะกลับมาเป็นร่างให้แก้ไข และผู้ที่ถืองานอยู่จะไม่เห็นเป็นงานค้างจนกว่าจะส่งฉบับแก้ไข</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>สถานะเอกสารตอนกด</th><th style="text-align:center">ดึงกลับได้</th><th>หมายเหตุ</th></tr></thead>
+              <tbody>
+                <tr><td>รอลงนาม</td><td class="perm-yes"><svg class="icon-sm"><use href="#i-check"/></svg></td><td>แม้มีคนลงนามไปแล้ว — ลายเซ็นยังอยู่ครบ</td></tr>
+                <tr><td>รอออกเลขหนังสือ</td><td class="perm-yes"><svg class="icon-sm"><use href="#i-check"/></svg></td><td>ลงนามครบแล้ว แก้เสร็จส่งกลับไปออกเลขต่อได้</td></tr>
+                <tr><td>ออกเลขแล้ว รอเจ้าหน้าที่รับเอกสาร</td><td class="perm-yes"><svg class="icon-sm"><use href="#i-check"/></svg></td><td>ใช้เลขหนังสือและวันที่เดิม</td></tr>
+                <tr><td>เจ้าหน้าที่กดรับแล้ว</td><td class="perm-no"><svg class="icon-sm"><use href="#i-minus"/></svg></td><td>ขอให้เจ้าหน้าที่กด “ส่งคืนแก้ไข” แทน</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -2646,31 +2748,61 @@
           <div class="card-head-icon" style="background: var(--orange-50); color: var(--orange-500);">
             <svg><use href="#i-edit"/></svg>
           </div>
-          แก้ไขและส่งใหม่ (สำหรับผู้จัดทำ)
+          แก้ไขแล้วส่งฉบับแก้ไข (สำหรับผู้จัดทำ)
         </div>
         <div class="card-body">
           <div class="steps">
             <div class="step">
               <div class="step-num">1</div>
               <div class="step-content">
-                <h4>รับอีเมลแจ้งเตือน</h4>
-                <p>ระบบแจ้งส่วนที่ต้องแก้ไขพร้อมหมายเหตุจากผู้ส่งคืน</p>
+                <h4>เปิดเอกสาร — ดูกรอบสีเหลือง “เอกสารถูกส่งกลับมาให้แก้ไข”</h4>
+                <p>บอกว่าใครส่งคืน จากขั้นตอนไหน ต้องแก้อะไร และไฟล์ที่ระบบจะใช้ลงนามต่อ (ขึ้นว่า “ยังเป็นฉบับก่อนส่งคืน” หรือ “แก้แล้ว”)</p>
               </div>
             </div>
             <div class="step">
               <div class="step-num">2</div>
               <div class="step-content">
-                <h4>เปิดเอกสาร → กด “แก้ไข” → บันทึก / ส่งใหม่</h4>
-                <p>แก้รายละเอียดและไฟล์แนบตามที่ระบุ แล้วส่งใหม่อีกครั้ง — ระบบจะ<strong>เริ่มสายขั้นตอน ใหม่ทั้งสายตั้งแต่ขั้นที่ 2</strong> (ผู้อนุมัติคนก่อนหน้าต้องอนุมัติอีกครั้ง)</p>
+                <h4>แก้ไฟล์เอกสาร — เลือกวิธีใดวิธีหนึ่ง</h4>
+                <p><strong>“แก้บนไฟล์ที่ลงนามแล้ว”</strong> — เปิดตัวแก้ไข PDF บนไฟล์ที่มีลายเซ็นอยู่แล้ว ลายเซ็นเดิมยังอยู่ครบ · <strong>“อัปโหลดฉบับแก้ไข (PDF)”</strong> — ใช้เมื่อแก้ในโปรแกรมอื่นแล้วได้ไฟล์ใหม่ทั้งไฟล์ ไฟล์ Word ให้บันทึกเป็น PDF ก่อน</p>
               </div>
             </div>
             <div class="step">
               <div class="step-num">3</div>
               <div class="step-content">
-                <h4>ทางเลือก: ดึงเอกสารกลับ (ก่อนมีคนอนุมัติ)</h4>
-                <p>ถ้าเอกสารยัง <strong>รอลงนาม</strong> และยังไม่มีใครนอกจากผู้จัดทำอนุมัติ ผู้สร้างสามารถกด <strong>“ดึงกลับ”</strong> เพื่อดึงเป็นร่างแก้ไขได้ โดยไม่ต้องรอส่งคืน</p>
+                <h4>แก้ข้อมูลเอกสาร (ถ้าต้องแก้)</h4>
+                <p>ปุ่ม <strong>“แก้ข้อมูลเอกสาร”</strong> แก้ชื่อเรื่อง โครงการ วันที่ ฯลฯ แล้วกด “บันทึกการแก้ไข” หรือ “บันทึกแล้วส่งฉบับแก้ไข” · เลขหนังสือและวันที่ที่ออกแล้วไม่เปลี่ยน · <strong>ถ้าเปลี่ยนผู้ลงนามหรือลำดับ ทุกคนต้องลงนามใหม่</strong></p>
               </div>
             </div>
+            <div class="step">
+              <div class="step-num">4</div>
+              <div class="step-content">
+                <h4>กด “ส่งฉบับแก้ไข” แล้วเลือกวิธีส่งต่อ</h4>
+                <p><strong>ส่งกลับไปที่ “ขั้นตอนของผู้ส่งคืน”</strong> — ผู้ที่ลงนามแล้วไม่ต้องลงนามซ้ำ (ถ้าลงนามครบแล้ว ข้อนี้จะเป็น “ลายเซ็นครบแล้ว — ไปขั้นออกเลขหนังสือ/ประทับเลขเดิม”) · <strong>ให้ลงนามใหม่ทั้งหมดตั้งแต่ขั้นที่ 2</strong> — ทุกคนลงนามบนฉบับแก้ไข · พิมพ์ <strong>“สิ่งที่แก้ไข”</strong> สั้น ๆ ระบบส่งข้อความนี้ให้ผู้ส่งคืนและผู้ลงนามคนถัดไป</p>
+              </div>
+            </div>
+            <div class="step">
+              <div class="step-num">5</div>
+              <div class="step-content">
+                <h4>เอกสารที่ออกเลขแล้ว — กด “ประทับเลขเดิม”</h4>
+                <p>เมื่อเอกสารกลับมาถึงขั้นออกเลข ปุ่มจะเปลี่ยนเป็น <strong>“ประทับเลขเดิม”</strong> ระบบใช้เลขที่และวันที่เดิม ลากตำแหน่งได้เหมือนการออกเลขปกติ · ถ้าไฟล์มีเลขที่และวันที่อยู่แล้ว (แก้บนไฟล์ที่ประทับเลขแล้ว) ระบบจะเอาเครื่องหมาย “ประทับเลขที่และวันที่ลงไฟล์ฉบับแก้ไข” ออกให้ — ตรวจอีกครั้งก่อนยืนยัน ไม่งั้นเลขจะซ้อนกัน · จากนั้นระบบส่งเอกสารเข้าคิวเจ้าหน้าที่กิจการนิสิตอีกครั้ง</p>
+              </div>
+            </div>
+          </div>
+
+          <p style="font-size:13.5px;font-weight:700;margin:18px 0 8px;color:var(--ink-900)">เลือกวิธีส่งต่ออย่างไรดี</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>แก้ไฟล์อย่างไร</th><th>เลือกตอนส่งฉบับแก้ไข</th></tr></thead>
+              <tbody>
+                <tr><td>แก้บนไฟล์ที่ลงนามแล้ว (ลายเซ็นเดิมยังอยู่ในไฟล์)</td><td><strong>ส่งกลับไปที่ขั้นตอนของผู้ส่งคืน</strong></td></tr>
+                <tr><td>อัปโหลดไฟล์ใหม่ทั้งไฟล์ (ไม่มีลายเซ็นเดิม)</td><td><strong>ให้ลงนามใหม่ทั้งหมด</strong></td></tr>
+                <tr><td>ผู้ส่งคืนกำหนด “ต้องให้ลงนามใหม่ทั้งหมด” หรือเปลี่ยนผู้ลงนาม/ลำดับ</td><td><strong>ให้ลงนามใหม่ทั้งหมด</strong> (ระบบให้เลือกได้ทางเดียว)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="al al-warn" style="margin-top:14px;margin-bottom:0">
+            <svg class="icon"><use href="#i-alert"/></svg>
+            <span>อัปโหลดฉบับแก้ไขผ่านปุ่ม <strong>“อัปโหลดฉบับแก้ไข”</strong> ในกรอบสีเหลืองเท่านั้น — ไฟล์ที่อัปโหลดทางปุ่มอื่นระบบจะไม่นำไปลงนามหรือประทับเลข · ถ้าอัปโหลดไฟล์ใหม่ทั้งไฟล์แต่เลือกส่งกลับไปที่ผู้ส่งคืน ฉบับสุดท้ายจะ<strong>ไม่มีลายเซ็นของคนก่อนหน้า</strong> (ระบบเตือนในหน้าต่างส่งฉบับแก้ไข)</span>
           </div>
         </div>
       </div>
@@ -2729,8 +2861,8 @@
             <div class="step">
               <div class="step-num">3</div>
               <div class="step-content">
-                <h4>ผู้รับกด “รับเอกสาร” หรือ “ไม่อนุมัติส่งต่อ”</h4>
-                <p>เมื่อกดรับ เอกสารจะเข้าสถานะ <strong>รอเจ้าหน้าที่ยื่นในระบบ</strong> — เจ้าหน้าที่นำไปยื่นในระบบมหาวิทยาลัยแล้วอัปโหลด<strong>ฉบับประทับ</strong>กลับเข้ามา เอกสารจึงเปลี่ยนเป็นเสร็จสมบูรณ์ · หากปฏิเสธ เอกสารจะกลับไปให้ผู้ส่งทราบ</p>
+                <h4>ผู้รับกด “รับเอกสาร” หรือ “ไม่อนุมัติ / ส่งคืน”</h4>
+                <p>เมื่อกดรับ เอกสารจะเข้าสถานะ <strong>รอเจ้าหน้าที่ยื่นในระบบ</strong> — เจ้าหน้าที่นำไปยื่นในระบบมหาวิทยาลัยแล้วอัปโหลด<strong>ฉบับประทับ</strong>กลับเข้ามา เอกสารจึงเปลี่ยนเป็นเสร็จสมบูรณ์ · หากส่งคืน (ก่อนหรือหลังกดรับ) เอกสารจะกลับไปให้ผู้จัดทำแก้ไขแล้วส่งฉบับแก้ไขใน<strong>เลขหนังสือเดิม</strong> — ดู <a href="#reject">ส่งคืน / ดึงกลับ / ฉบับแก้ไข</a></p>
               </div>
             </div>
           </div>
@@ -2821,7 +2953,7 @@
           อีเมล
         </div>
         <div class="card-body">
-          <p style="margin-bottom:10px">ระบบส่งอีเมล (และ LINE ถ้าเชื่อมไว้) <strong>เฉพาะเมื่อเอกสารถึงคิวของท่าน</strong> — ต้องลงนาม, ถูกส่งคืนให้แก้, ต้องออกเลขหนังสือ, ได้รับเอกสารส่งต่อ/เสนอให้รับทราบ, หรือค้างเกินกำหนด · ไม่ส่งข้อความแจ้งเพื่อทราบ เช่น เสร็จสิ้น ยกเลิก หรือเจ้าหน้าที่รับเอกสารแล้ว — ดูสถานะได้ในระบบ</p>
+          <p style="margin-bottom:10px">ระบบส่งอีเมล (และ LINE ถ้าเชื่อมไว้) <strong>เฉพาะเมื่อเอกสารถึงคิวของท่าน</strong> — ต้องลงนาม (รวมฉบับแก้ไขที่กลับมาถึงท่าน), ถูกส่งคืนให้แก้, ต้องออกเลขหนังสือ, ได้รับเอกสารส่งต่อ/เสนอให้รับทราบ, หรือค้างเกินกำหนด · <strong>ผู้ที่ส่งคืนเอกสารได้รับแจ้งเสมอเมื่อผู้จัดทำส่งฉบับแก้ไข</strong> · ไม่ส่งข้อความแจ้งเพื่อทราบ เช่น เสร็จสิ้น ยกเลิก หรือเจ้าหน้าที่รับเอกสารแล้ว — ดูสถานะได้ในระบบ</p>
           <p style="font-size:13px;color:var(--ink-500)">ตรวจกล่อง Spam หากไม่ได้รับ · ตรวจว่าเอกสารเปิดตัวเลือกแจ้งเตือนไว้หรือไม่</p>
         </div>
       </div>
@@ -3411,10 +3543,10 @@
             <table>
               <thead><tr><th>สถานะ</th><th>ความหมาย</th><th>ใครต้องทำอะไรต่อ</th></tr></thead>
               <tbody>
-                <tr><td><span class="badge b-gray"><span class="dot" style="background:var(--ink-400)"></span> ร่างเอกสาร</span></td><td>บันทึกไว้แล้วแต่ยังไม่ส่งเข้าสาย</td><td>ผู้จัดทำกด “ส่งเข้าขั้นตอน”</td></tr>
+                <tr><td><span class="badge b-gray"><span class="dot" style="background:var(--ink-400)"></span> ร่างเอกสาร</span></td><td>บันทึกไว้แล้วแต่ยังไม่ส่งเข้าสาย หรือผู้จัดทำดึงกลับมาแก้ไข</td><td>ผู้จัดทำกด “ส่งเข้าขั้นตอน” (เอกสารที่ดึงกลับ — กด “ส่งฉบับแก้ไข”)</td></tr>
                 <tr><td><span class="badge b-amber"><span class="dot dot-amber"></span> รอลงนาม</span></td><td>อยู่ระหว่างสายอนุมัติ</td><td>ผู้รับผิดชอบขั้นที่ถึงคิวอยู่</td></tr>
-                <tr><td><span class="badge b-red"><span class="dot dot-red"></span> ส่งคืนแก้ไข</span></td><td>ถูกตีกลับจากขั้นใดขั้นหนึ่ง</td><td>ผู้จัดทำแก้ไขแล้วส่งใหม่</td></tr>
-                <tr><td><span class="badge b-blue"><span class="dot dot-blue"></span> รอออกเลขหนังสือ</span></td><td>อนุมัติครบแล้ว รอเลขทางการ</td><td>ผู้สร้าง / เจ้าหน้าที่ กด “ออกเลขหนังสือ”</td></tr>
+                <tr><td><span class="badge b-red"><span class="dot dot-red"></span> ส่งคืนแก้ไข</span></td><td>ผู้ลงนามหรือเจ้าหน้าที่ส่งกลับมาให้แก้</td><td>ผู้จัดทำแก้ไขแล้วกด “ส่งฉบับแก้ไข”</td></tr>
+                <tr><td><span class="badge b-blue"><span class="dot dot-blue"></span> รอออกเลขหนังสือ</span></td><td>อนุมัติครบแล้ว รอเลขทางการ</td><td>ผู้สร้าง / เจ้าหน้าที่ กด “ออกเลขหนังสือ” (ฉบับแก้ไขของเอกสารที่ออกเลขแล้ว — กด “ประทับเลขเดิม”)</td></tr>
                 <tr><td><span class="badge b-amber"><span class="dot dot-amber"></span> รอเจ้าหน้าที่ยื่นในระบบ</span></td><td>เจ้าหน้าที่กดรับเอกสารที่ส่งต่อแล้ว กำลังรอยื่นเข้าระบบมหาวิทยาลัย</td><td>เจ้าหน้าที่ยื่นแล้วอัปโหลดฉบับประทับกลับมา</td></tr>
                 <tr><td><span class="badge b-green"><span class="dot dot-green"></span> เสร็จสมบูรณ์</span></td><td>ได้เลขทางการและจบกระบวนการแล้ว</td><td>ส่งต่อให้ผู้เกี่ยวข้องได้ (ไม่บังคับ)</td></tr>
               </tbody>
@@ -3519,9 +3651,10 @@
           <p>ขึ้นอยู่กับสถานะ:</p>
           <ul>
             <li><strong>ร่างเอกสาร:</strong> แก้ไขได้ทุกอย่าง</li>
-            <li><strong>รอลงนาม:</strong> แก้ตรงๆ ไม่ได้ — ใช้ <strong>ดึงกลับ</strong> (ถ้ายังไม่มีใครอนุมัติ) หรือรอผู้อนุมัติส่งคืน</li>
-            <li><strong>ถูกส่งคืน:</strong> แก้ไขได้ แล้วส่งใหม่ (เริ่มสายอนุมัติใหม่ทั้งสาย)</li>
-            <li><strong>รอออกเลข / เสร็จสมบูรณ์:</strong> แก้ไขเนื้อหาไม่ได้ตามปกติ (ส่งต่อให้เจ้าหน้าที่ได้หลังออกเลขเสร็จ)</li>
+            <li><strong>รอลงนาม / รอออกเลข:</strong> ผู้จัดทำกด <strong>ดึงกลับมาแก้ไข</strong> ได้เลย แม้มีคนลงนามไปแล้ว — ลายเซ็นยังอยู่ครบ</li>
+            <li><strong>ออกเลขแล้ว รอเจ้าหน้าที่รับ:</strong> ดึงกลับมาแก้ไขได้ โดยใช้เลขหนังสือและวันที่เดิม</li>
+            <li><strong>เจ้าหน้าที่กดรับแล้ว:</strong> ขอให้เจ้าหน้าที่กด <strong>ส่งคืนแก้ไข</strong></li>
+            <li><strong>ถูกส่งคืน:</strong> แก้ไขแล้วกด <strong>ส่งฉบับแก้ไข</strong> — เลือกส่งกลับไปที่ผู้ส่งคืน (ไม่ต้องลงนามซ้ำ) หรือให้ลงนามใหม่ทั้งหมด</li>
           </ul>
         </div>
       </div>
@@ -3542,7 +3675,32 @@
           <svg class="faq-arrow icon"><use href="#i-chevron-down"/></svg>
         </div>
         <div class="faq-a">
-          <p>ดึงกลับได้เฉพาะผู้สร้าง และเฉพาะตอนสถานะ <strong>รอลงนาม</strong> ที่ยังไม่มีใครนอกจากผู้จัดทำอนุมัติแล้ว · ถ้ามีคนอนุมัติไปแล้ว ต้องให้ผู้ถือเอกสารส่งคืนแก้ไขแทน</p>
+          <p>ดึงกลับได้เฉพาะผู้สร้าง ในสถานะ <strong>รอลงนาม</strong>, <strong>รอออกเลขหนังสือ</strong> หรือ<strong>ออกเลขแล้วแต่เจ้าหน้าที่ยังไม่กดรับ</strong> · เมื่อเจ้าหน้าที่กดรับแล้ว ปุ่มจะหายไป — ขอให้เจ้าหน้าที่กด “ส่งคืนแก้ไข” แทน · เอกสารที่ถูกส่งคืนอยู่แล้วไม่ต้องดึงกลับ แก้ไขแล้วกด “ส่งฉบับแก้ไข” ได้เลย</p>
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">
+          <span class="faq-q-text"><svg class="icon"><use href="#i-undo"/></svg> ทำไมเลือกส่งกลับไปที่ผู้ส่งคืนไม่ได้?</span>
+          <svg class="faq-arrow icon"><use href="#i-chevron-down"/></svg>
+        </div>
+        <div class="faq-a">
+          <p>ระบบให้เลือกได้เฉพาะ “ให้ลงนามใหม่ทั้งหมด” เมื่อ:</p>
+          <ul>
+            <li>ผู้ส่งคืนกำหนด <strong>“ต้องให้ลงนามใหม่ทั้งหมด”</strong> ไว้ตอนส่งคืน</li>
+            <li>ผู้จัดทำเปลี่ยน<strong>ผู้ลงนามหรือลำดับ</strong>ในหน้า “แก้ข้อมูลเอกสาร”</li>
+            <li>ขั้นตอนก่อนหน้าบางขั้นยังลงนามไม่ครบ</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <div class="faq-q" onclick="toggleFaq(this)">
+          <span class="faq-q-text"><svg class="icon"><use href="#i-file-text"/></svg> ฉบับแก้ไขได้เลขหนังสือใหม่ไหม?</span>
+          <svg class="faq-arrow icon"><use href="#i-chevron-down"/></svg>
+        </div>
+        <div class="faq-a">
+          <p>ไม่ได้เลขใหม่ — เอกสารที่ออกเลขไปแล้วใช้<strong>เลขหนังสือและวันที่เดิม</strong>เสมอ เมื่อฉบับแก้ไขกลับมาถึงขั้นออกเลข ให้กด <strong>“ประทับเลขเดิม”</strong> เพื่อประทับเลขเดิมลงไฟล์ฉบับแก้ไข (ถ้าไฟล์มีเลขอยู่แล้วให้เอาเครื่องหมายการประทับออก) · ไฟล์ฉบับก่อนส่งคืนยังเก็บอยู่ในประวัติเวอร์ชัน</p>
         </div>
       </div>
 

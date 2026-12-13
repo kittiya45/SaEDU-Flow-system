@@ -317,6 +317,19 @@ async function admDel(uid){
      detail:detail||undefined}
   );
 }
+/* ตั้งคอลัมน์ที่อ้างถึงผู้ใช้ให้เป็น null ก่อนลบแถว users (กัน FK violation)
+   เดิมแต่ละจุดโยนแค่ "ไม่สามารถ unlink … ได้" ทิ้งคำตอบของเซิร์ฟเวอร์ไป เลยวินิจฉัยไม่ได้ว่าล้มเพราะอะไร
+   ตอนนี้แนบ HTTP status + code/message/details ของ PostgREST มาในข้อความด้วย */
+async function _admUnlink(table,col,uid){
+  var body={};body[col]=null;
+  var r=await fetch(SU+'/rest/v1/'+table+'?'+col+'=eq.'+safeId(uid),
+    {method:'PATCH',headers:{apikey:SK,'Authorization':H.Authorization,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify(body)});
+  if(r.ok) return;
+  var t='';try{t=await r.text()}catch(_){}
+  var j=null;try{j=JSON.parse(t)}catch(_){}
+  var why=j?[j.code,j.message,j.details,j.hint].filter(Boolean).join(' · '):(t||'').slice(0,300);
+  throw new Error('ไม่สามารถล้างการอ้างอิง '+table+'.'+col+' ได้ (HTTP '+r.status+')'+(why?' — '+why:''));
+}
 async function _admDelConfirmed(uid,dcCreated,wf){
   var u=(AUSERS||[]).filter(function(x){return x.id===uid})[0];
   var dcRef=[];
@@ -331,20 +344,18 @@ async function _admDelConfirmed(uid,dcCreated,wf){
       try{await dd('documents',dcCreated[i].id);}catch(e){console.warn('ลบเอกสาร '+dcCreated[i].id+' ไม่สำเร็จ:',e)}
     }
     // Unlink workflow steps ที่มอบหมายให้ user นี้
-    if(wf&&wf.length){var rw=await fetch(SU+'/rest/v1/workflow_steps?assigned_to=eq.'+uid,{method:'PATCH',headers:H,body:JSON.stringify({assigned_to:null})});if(!rw.ok)throw new Error('ไม่สามารถ unlink workflow steps ได้')}
+    if(wf&&wf.length) await _admUnlink('workflow_steps','assigned_to',uid);
     // Unlink เอกสารที่อ้างถึง user นี้แต่ไม่ใช่ผู้สร้าง
     if(dcRef.length){
-      var _refFwd=dcRef.filter(function(d){return d.forwarded_to_id===uid}).map(function(d){return d.id});
-      var _refFin=dcRef.filter(function(d){return d.final_recipient_id===uid}).map(function(d){return d.id});
-      if(_refFwd.length){var r2=await fetch(SU+'/rest/v1/documents?forwarded_to_id=eq.'+uid,{method:'PATCH',headers:H,body:JSON.stringify({forwarded_to_id:null})});if(!r2.ok)throw new Error('ไม่สามารถ unlink forwarded_to_id ได้')}
-      if(_refFin.length){var r3=await fetch(SU+'/rest/v1/documents?final_recipient_id=eq.'+uid,{method:'PATCH',headers:H,body:JSON.stringify({final_recipient_id:null})});if(!r3.ok)throw new Error('ไม่สามารถ unlink final_recipient_id ได้')}
+      if(dcRef.some(function(d){return d.forwarded_to_id===uid})) await _admUnlink('documents','forwarded_to_id',uid);
+      if(dcRef.some(function(d){return d.final_recipient_id===uid})) await _admUnlink('documents','final_recipient_id',uid);
     }
     // Unlink ไฟล์ที่ user นี้อัปโหลด (document_files.uploaded_by) บนเอกสารของคนอื่น
-    var rf=await fetch(SU+'/rest/v1/document_files?uploaded_by=eq.'+uid,{method:'PATCH',headers:H,body:JSON.stringify({uploaded_by:null})});if(!rf.ok)throw new Error('ไม่สามารถ unlink document_files ได้')
+    await _admUnlink('document_files','uploaded_by',uid);
     // Unlink เทมเพลตฟอร์มที่ user นี้อัปโหลด (form_templates.uploaded_by)
-    var rt=await fetch(SU+'/rest/v1/form_templates?uploaded_by=eq.'+uid,{method:'PATCH',headers:H,body:JSON.stringify({uploaded_by:null})});if(!rt.ok)throw new Error('ไม่สามารถ unlink form_templates ได้')
+    await _admUnlink('form_templates','uploaded_by',uid);
     // Unlink workflow steps ที่ user นี้เคยกดไม่อนุมัติ (workflow_steps.rejected_by)
-    var rj=await fetch(SU+'/rest/v1/workflow_steps?rejected_by=eq.'+uid,{method:'PATCH',headers:H,body:JSON.stringify({rejected_by:null})});if(!rj.ok)throw new Error('ไม่สามารถ unlink rejected_by ได้')
+    await _admUnlink('workflow_steps','rejected_by',uid);
   }catch(e){showAlert(e.message||String(e),'er');return;}
 
   try{await dp('document_history',{action:'ลบบัญชีผู้ใช้',performed_by:CU.id,note:'ลบ: '+(u?u.full_name+' ('+u.email+')':uid)+(dcCreated.length?' พร้อมเอกสาร '+dcCreated.length+' รายการ':'')});}catch(e){}
@@ -353,7 +364,14 @@ async function _admDelConfirmed(uid,dcCreated,wf){
     // [ห้ามใช้ H ตรงๆ] header 'Prefer' ของ H เป็นของ PostgREST เท่านั้น Edge Function ไม่อนุญาต header นี้ใน CORS เลยพังเงียบๆ
     if(u&&u.auth_uid){
       var _dr=await fetch(SU+'/functions/v1/admin-delete-user',{method:'POST',headers:{apikey:SK,'Authorization':H.Authorization,'Content-Type':'application/json'},body:JSON.stringify({targetAuthUid:u.auth_uid})});
-      if(!_dr.ok){var _de=await _dr.json().catch(function(){return{}});throw new Error(_de.error||'ลบบัญชีเข้าสู่ระบบไม่สำเร็จ')}
+      if(!_dr.ok){
+        var _de=await _dr.json().catch(function(){return{}});
+        var _dm=String(_de.error||'').trim();
+        /* supabase-js รุ่นใหม่แปลงทุก 5xx จาก GoTrue เป็น error ที่ message = "{}" (JSON.stringify ของ Response)
+           ข้อความจริงคือ "Database error deleting user" — มักเป็น trigger/FK บน public.users ขวาง (ดู 65_allow_auth_user_unlink.sql) */
+        if(!_dm||_dm==='{}') _dm='ระบบ Auth ตอบข้อผิดพลาดฝั่งฐานข้อมูลขณะลบบัญชี (มักเกิดจาก trigger/FK บนตาราง users — ตรวจว่ารัน 65_allow_auth_user_unlink.sql แล้ว)';
+        throw new Error(_dm+' [HTTP '+_dr.status+']');
+      }
     }
     await dd('users',uid);
     _admNavBack();

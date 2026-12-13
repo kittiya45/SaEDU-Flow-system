@@ -90,7 +90,9 @@ function _devDgOk(r){return Array.isArray(r);}
 
 async function _devRpcExists(name,args){
   try{
-    await sb.rpc(name,args||{});
+    // supabase-js v2 ไม่ throw — คืน {error} แทน ต้องเช็คเอง ไม่งั้นทุก probe ตอบ "รันแล้ว" เสมอ
+    var r=await sb.rpc(name,args||{});
+    if(r&&r.error) return !rpcFnMissing(r.error);
     return true;
   }catch(e){
     return !rpcFnMissing(e);
@@ -144,7 +146,13 @@ var DEV_MIGRATIONS=[
   {file:'29_cron_overdue.sql',order:14,title:'Cron ตรวจเลยกำหนด (pg_cron)',desc:'ตั้ง job เรียก check-overdue รายวัน 01:00 น. — ต้อง deploy Edge Function + ตั้ง OVERDUE_CRON_SECRET ก่อน',
    optional:true,manual:true,desc2:'ทางเลือก: ใช้ Supabase Dashboard → Edge Functions → Schedule แทน pg_cron'},
   {file:'38_accepted_by_and_forward_guard.sql',order:15,title:'ผู้รับเอกสาร + กันผู้จัดทำกดรับเอง',desc:'คอลัมน์ accepted_by/accepted_at และ forward_accept ที่ห้ามผู้สร้างรับเอกสารของตัวเอง — ต้องรันหลัง 31_forward_to_staff_pool.sql',
-   probe:async function(){return _devColExists('documents','accepted_by');}}
+   probe:async function(){return _devColExists('documents','accepted_by');}},
+  {file:'63_revision_resubmit.sql',order:16,title:'ส่งฉบับแก้ไขในเลขเดิม',desc:'ตีกลับ/ดึงกลับ/เจ้าหน้าที่ส่งคืนโดยไม่ล้างลายเซ็น — ผู้จัดทำส่งฉบับแก้ไขกลับไปที่ผู้ส่งคืนได้ และใช้เลขหนังสือ+วันที่เดิม (คอลัมน์ revision_* + RPC mark_revision, recall_for_revision, staff_return_document, resubmit_revision) — ต้องรันหลัง 22, 23, 31, 38',
+   probe:async function(){return _devColExists('documents','revision_restart');}},
+  {file:'64_fix_workflow_steps_policy_recursion.sql',order:17,title:'แก้ policy workflow_steps วนซ้ำ',desc:'หลังรัน 61 ทุกการแก้ workflow_steps จากหน้าเว็บล้มด้วย 42P17 infinite recursion (ยกเลิกเอกสาร, ส่งเอกสารที่ถูกตีกลับใหม่, ลบผู้ใช้, เครื่องมือซ่อมขั้นตอน) — ย้ายการเช็คผู้ลงนามไปไว้ในฟังก์ชัน wf_step_participant — ต้องรันหลัง 05 และ 61',
+   probe:async function(){return _devRpcExists('wf_step_participant',{p_doc:_FAKE_DOC});}},
+  {file:'65_allow_auth_user_unlink.sql',order:18,title:'ให้ลบบัญชีผู้ใช้ได้',desc:'trigger users_security_fields จาก 61 ขวาง FK ON DELETE SET NULL ตอนลบ auth.users → ลบผู้ใช้ไม่ได้ ("ไม่สามารถลบผู้ใช้ได้ — {}") — อนุญาตให้ระบบ Auth ปลด auth_uid ได้ โดยคอลัมน์อื่นห้ามเปลี่ยน — ต้องรันหลัง 61',
+   manual:true,desc2:'ตรวจด้วยการลบบัญชีทดสอบในหน้าจัดการผู้ใช้ — ถ้าลบสำเร็จถือว่าพร้อม (หรือดูผลลัพธ์ท้ายไฟล์ unlink_allowed = true)'}
 ];
 
 async function _devRunMigrationProbes(){
@@ -342,7 +350,9 @@ async function _devHealthPanel(sqlReady,migResults){
         var hasRejected=st.some(function(s){return s.status==='rejected'});
         if(d.status==='pending'&&!hasActive&&!hasRejected) issues.push({doc:d,why:'สถานะ "รอลงนาม" แต่ไม่มีขั้นตอนใด active อยู่ — เอกสารค้าง ไม่มีใครได้รับงาน',fixable:true});
         else if(d.status==='pending'&&!hasActive&&hasRejected) issues.push({doc:d,why:'สถานะ "รอลงนาม" แต่มีขั้นตอนถูกตีกลับและไม่มีขั้นตอน active — ควรเป็น "ส่งคืนแก้ไข"',fixable:true});
-        else if(d.status==='rejected'&&!hasRejected) issues.push({doc:d,why:'สถานะ "ส่งคืนแก้ไข" แต่ไม่มีขั้นตอนใดมีสถานะ rejected',fixable:true});
+        // เจ้าหน้าที่ส่งคืนหลังลงนามครบ (staff_return_document, 63) — ทุกขั้นยัง done ไม่มีขั้น rejected โดยตั้งใจ
+        // ลายเซ็นเก็บไว้ให้ผู้จัดทำส่งฉบับแก้ไขกลับไปที่คิวเจ้าหน้าที่ได้ ไม่ใช่ข้อมูลค้าง
+        else if(d.status==='rejected'&&!hasRejected&&!(st.length&&st.every(function(s){return s.status==='done'}))) issues.push({doc:d,why:'สถานะ "ส่งคืนแก้ไข" แต่ไม่มีขั้นตอนใดมีสถานะ rejected',fixable:true});
         else if(d.status==='numbering'&&(hasActive||hasRejected)) issues.push({doc:d,why:'สถานะ "รอออกเลขหนังสือ" แต่ยังมีขั้นตอนไม่เสร็จ (active/rejected) ค้างอยู่',fixable:false});
       });
     }

@@ -206,8 +206,10 @@ function _signFileBaseName(f){
    ถ้าผู้จัดทำอัปไฟล์ใหม่มาแก้ ตัวเลือกจะเห็นแค่ไฟล์ใหม่นั้น — ถ้าไม่มีเลยคืน null ให้ผู้เรียก
    แจ้งเอง (ดึงไฟล์คืนจากคลังได้ด้วย supabase/52_restore_from_archive.mjs) */
 function _isArchivedPdfRow(f){return !!(f&&f.archive_url)}
+/* [ตีกลับ] = ไฟล์ที่ผู้ส่งคืนวงจุดแก้ไขแนบมา (doAct) — ชื่อฐานเดียวกับไฟล์หลักได้และใหม่กว่า
+   ถ้าไม่กรองออก ผู้ลงนามคนถัดไปจะได้ฉบับวงแดงไปเซ็นแทนฉบับจริง */
 function _signablePdfs(pdfs){
-  return (pdfs||[]).filter(function(f){return f&&!_isArchivedPdfRow(f)});
+  return (pdfs||[]).filter(function(f){return f&&!_isArchivedPdfRow(f)&&String(f.file_name||'').indexOf('[ตีกลับ]')<0});
 }
 function _primarySignPdf(pdfs){
   pdfs=_signablePdfs(pdfs);
@@ -597,8 +599,16 @@ async function acceptForwardedDoc(docId, note){
   await dp('document_history',{document_id:docId,action:'เจ้าหน้าที่รับเอกสาร',performed_by:CU.id,note:note||'รับเอกสารแล้ว — รอเจ้าหน้าที่ยื่นในระบบมหาวิทยาลัย'});
 }
 
-/* ไม่อนุมัติเอกสารที่ส่งต่อ — atomic RPC + fallback */
-async function declineForwardedDoc(docId, note){
+/* ไม่อนุมัติ / ส่งคืนแก้ไข โดยเจ้าหน้าที่ — ใช้ staff_return_document (63) ที่ไม่ล้างลายเซ็น
+   และส่งคืนได้ทั้งก่อนกดรับเรื่องและระหว่างรอยื่นในระบบ (awaiting_submit)
+   ถ้ายังไม่ได้รัน 63 ถอยไปใช้ forward_decline เดิม (ล้างขั้นตอนทั้งหมด ส่งคืนได้เฉพาะก่อนรับเรื่อง) */
+async function declineForwardedDoc(docId, note, restart){
+  try{
+    await drpc('staff_return_document',{p_doc:docId,p_note:note,p_restart:!!restart});
+    return;
+  }catch(e){
+    if(!rpcFnMissing(e)) throw e;
+  }
   try{
     await drpc('forward_decline',{p_doc:docId,p_note:note});
     return;
@@ -617,8 +627,16 @@ async function declineForwardedDoc(docId, note){
   await dp('document_history',{document_id:docId,action:'ไม่อนุมัติ — ส่งคืนให้ดำเนินการใหม่',performed_by:CU.id,note:note});
 }
 
-/* ดึงเอกสารกลับเป็นฉบับร่าง — atomic RPC + fallback; คืน {notify_ids:[]} */
+/* ดึงเอกสารกลับเป็นฉบับร่าง — atomic RPC + fallback; คืน {notify_ids:[]}
+   recall_for_revision (63) เก็บลายเซ็นที่ได้แล้วไว้ และดึงได้ถึงก่อนเจ้าหน้าที่รับเรื่อง
+   ถ้ายังไม่ได้รัน 63 ใช้ recall_document เดิม (ล้างขั้นตอนทั้งหมด ดึงได้เฉพาะตอนรอลงนาม) */
 async function recallDocumentRpc(docId){
+  try{
+    var r2=await drpc('recall_for_revision',{p_doc:docId});
+    return r2&&r2.notify_ids?r2:{notify_ids:[]};
+  }catch(e){
+    if(!rpcFnMissing(e)) throw e;
+  }
   try{
     var res=await drpc('recall_document',{p_doc:docId});
     return res&&res.notify_ids?res:{notify_ids:[]};
@@ -727,6 +745,90 @@ async function restartDocWorkflow(docId){
   }
   await dpa('documents',docId,{status:'pending',current_step:2,updated_at:_now});
   return {ok:true};
+}
+
+/* ─── ส่งคืนแก้ไข → ส่งฉบับแก้ไขในเลขเดิม (supabase/63_revision_resubmit.sql) ───────────────
+   เอกสารที่ถูกตีกลับ / เจ้าหน้าที่ส่งคืน / ผู้จัดทำดึงกลับ ไม่ล้างลายเซ็นที่ได้แล้วอีกต่อไป
+   ตอนส่งฉบับแก้ไข ผู้จัดทำเลือกได้ว่าจะกลับไปที่ผู้ส่งคืน (resume) หรือให้ลงนามใหม่ทั้งหมด (restart)
+   แถว documents ที่มีคอลัมน์ revision_restart = รัน 63 แล้ว (select * คืนทุกคอลัมน์)
+   ยังไม่รัน → ทุกจุดทำแบบเดิม: ดึงกลับได้เฉพาะตอนรอลงนาม และส่งใหม่ = ลงนามใหม่ทั้งหมด */
+function revisionReady(doc){return !!doc&&Object.prototype.hasOwnProperty.call(doc,'revision_restart')}
+
+/* เลขหนังสือที่ออกจริงแล้ว — ไม่ใช่เลขชั่วคราวตอนสร้าง (GNK-2569-048 / กนค.2569.012)
+   ใช้ตัดสินว่าหน้าออกเลขต้อง "ประทับเลขเดิม" แทนการออกเลขใหม่ (เลขเดิมจะหายจากลำดับ) */
+function isIssuedDocNum(doc){
+  var n=String((doc&&doc.doc_number)||'').trim();
+  if(!n) return false;
+  if(/^กนค\. \d{7}(-\d+)?\/\d{4}$/.test(n)) return true;                   // เลขส่ง (ขาออก) + เลขรับรูปแบบเก่า
+  if(doc.doc_type==='incoming'&&/^\d{4,}\/\d{4}$/.test(n)) return true;     // เลขทะเบียนรับ
+  return false;
+}
+
+/* สถานะ "อยู่ระหว่างแก้ไข" ของเอกสาร — null ถ้าไม่ได้อยู่ในรอบแก้ไข
+   wf = workflow_steps ของเอกสาร · ใช้ทั้งหน้ารายละเอียด หน้าต่างส่งฉบับแก้ไข และฟอร์มแก้ไข */
+function revisionInfo(doc,wf){
+  if(!doc||['draft','rejected'].indexOf(doc.status)<0) return null;
+  wf=(Array.isArray(wf)?wf:[]).slice().sort(function(a,b){return a.step_number-b.step_number});
+  var ready=revisionReady(doc);
+  var first=wf.length?wf[0].step_number:1;
+  var from=doc.revision_from||null, by=doc.revision_by||null, at=doc.revision_at||null;
+  var resume=(doc.revision_resume_step===null||doc.revision_resume_step===undefined)?null:+doc.revision_resume_step;
+  var rej=wf.filter(function(s){return s.status==='rejected'}).sort(function(a,b){
+    return (new Date(b.action_at||0))-(new Date(a.action_at||0))||(b.step_number-a.step_number);
+  })[0]||null;
+  // ตีกลับก่อนรัน 63 (ไม่มีคอลัมน์จด) — ขั้นที่ตีกลับคือจุดกลับไปต่อ
+  /* forward_decline เดิม (จนท. ไม่อนุมัติ) ก็ทิ้งขั้น rejected ไว้แต่ไม่มี action_taken='reject'
+     และล้างขั้นอื่นเป็น pending หมดแล้ว — นับเป็นการส่งคืนของเจ้าหน้าที่ (กลับไปต่อไม่ได้ ต้องเริ่มใหม่) */
+  if(resume===null&&doc.status==='rejected'&&rej){resume=rej.step_number;from=from||(rej.action_taken==='reject'?'reject':'staff');by=by||rej.rejected_by;at=at||rej.action_at||doc.updated_at;}
+  // ฉบับร่างธรรมดา (ยังไม่เคยส่ง / ดึงกลับแบบเดิมที่ล้างขั้นตอนไปแล้ว) ไม่ใช่รอบแก้ไข
+  if(doc.status==='draft'&&!from) return null;
+  var resumeStep=resume>0?(wf.filter(function(s){return s.step_number===resume})[0]||null):null;
+  var before=wf.filter(function(s){return s.step_number>first&&(resume>0?s.step_number<resume:true)});
+  var signed=before.filter(function(s){return s.status==='done'});
+  var restartReq=!!doc.revision_restart;
+  /* กลับไปต่อได้เมื่อ: รัน 63 แล้ว · ผู้ส่งคืนไม่ได้บังคับลงนามใหม่ · ทุกขั้นก่อนจุดนั้นลงนามครบ
+     และช่วยให้ใครสักคนไม่ต้องเซ็นซ้ำจริง (ตีกลับที่ขั้นที่ 2 = เริ่มใหม่อยู่แล้ว ไม่ต้องให้เลือก) */
+  var canResume=ready&&!restartReq&&resume!==null&&resume!==first&&
+    (resume===0||!!resumeStep)&&signed.length===before.length&&(resume===0||signed.length>0);
+  return {
+    from:from, by:by, at:at, ready:ready,
+    resume:resume, resumeStep:resumeStep, signedCount:signed.length,
+    restartRequired:restartReq, canResume:canResume,
+    rejStep:rej, issued:isIssuedDocNum(doc)
+  };
+}
+
+/* ผู้จัดทำกด "ดึงกลับ" ได้ไหม — accepted = เจ้าหน้าที่กดรับเรื่องรอบปัจจุบันแล้ว (acceptIsCurrent) */
+function canRecallDoc(doc,wf,accepted){
+  if(!CU||!doc||doc.created_by!==CU.id) return false;
+  if(doc.status==='pending') return Array.isArray(wf)&&wf.length>0;
+  if(!revisionReady(doc)||doc.doc_type!=='outgoing') return false;   /* สลับ 2026-07-22: outgoing=มีขั้นตอนอนุมัติ */
+  if(doc.status==='numbering') return true;
+  if(doc.status==='completed') return (!!doc.forwarded_to_staff||!!doc.forwarded_to_id)&&!accepted;
+  return false;
+}
+
+/* เจ้าหน้าที่ส่งคืนแก้ไขระหว่าง "รอยื่นในระบบ" ได้ไหม (ก่อนรับเรื่องใช้ปุ่ม ไม่อนุมัติ / ส่งคืน เดิม) */
+function canStaffReturnDoc(doc){
+  if(!CU||!doc||doc.status!=='awaiting_submit'||!revisionReady(doc)) return false;
+  if(doc.created_by===CU.id) return false;   // ผู้จัดทำส่งคืนเอกสารตัวเองไม่ได้ — ต้องผ่านมือเจ้าหน้าที่จริง (เหมือน canAcceptDoc)
+  return doc.accepted_by===CU.id||['ROLE-STF','ROLE-SYS','ROLE-DEV'].includes(CU.role_code);
+}
+
+/* ส่งฉบับแก้ไข — mode 'resume' | 'restart' · คืน {status, mode, resume_step, returned_by, returned_from}
+   ยังไม่รัน 63 → restart ด้วย restartDocWorkflow เดิม (resume ทำไม่ได้ — ตีกลับแบบเดิมล้างขั้นตอนแล้ว) */
+async function resubmitRevision(docId,mode,note){
+  try{
+    var r=await drpc('resubmit_revision',{p_doc:docId,p_mode:mode,p_note:note||''});
+    if(r&&typeof r==='object') return r;
+  }catch(e){
+    if(!rpcFnMissing(e)) throw e;
+  }
+  if(mode!=='restart') throw new Error('ฐานข้อมูลยังไม่รองรับการส่งกลับไปที่ผู้ส่งคืน (ต้องรัน supabase/63_revision_resubmit.sql)');
+  var rs=await restartDocWorkflow(docId);
+  if(!rs.ok) throw new Error('ไม่พบขั้นตอนที่ต้องอนุมัติ');
+  await dp('document_history',{document_id:docId,action:'ส่งใหม่อีกครั้ง (ฉบับแก้ไข)',performed_by:CU.id,note:'เริ่มลงนามใหม่ทั้งหมด'+(note?' · สิ่งที่แก้ไข: '+note:'')});
+  return {status:rs.status||'pending',mode:'restart',resume_step:null,returned_by:null,returned_from:null};
 }
 
 /* ─── fdTime: แสดงวันที่ + เวลา HH:MM (ใช้ใน history log) ─── */

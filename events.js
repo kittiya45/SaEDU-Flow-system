@@ -88,7 +88,10 @@ document.addEventListener('click', function(e){
   else if(a==='admRenew') admRenew(id);
   else if(a==='doAdmResetPw') doAdmResetPw(el.dataset.uid);
   else if(a==='doReSubmit') doReSubmit(id).catch(function(e){_resubBusy=false;console.error('doReSubmit error:',e)});
-  else if(a==='doRecall') doRecall(id);
+  else if(a==='doRecall') doRecall(id).catch(function(e){_recallBusy=false;showAlert('เกิดข้อผิดพลาด: '+e.message,'er')});
+  else if(a==='showResubmitModal') showResubmitModal(id).catch(function(e){showAlert('เปิดหน้าต่างส่งฉบับแก้ไขไม่สำเร็จ: '+e.message,'er')});
+  else if(a==='doResubmitRevision') doResubmitRevision(id).catch(function(e){_rsbBusy=false;console.error('doResubmitRevision error:',e)});
+  else if(a==='revUp'){var _ru=$e('rev-up');if(_ru)_ru.click()}
   else if(a==='showCancelDocModal') showCancelDocModal(id);
   else if(a==='doCancelDoc') doCancelDoc(id);
   else if(a==='admDelDoc') admDelDoc(id);
@@ -146,7 +149,7 @@ document.addEventListener('click', function(e){
   else if(a==='rmAckRow') rmAckRow(id, el.dataset.docid);
   else if(a==='acceptFwd') doAcceptFwd(id);
   else if(a==='notifyAccepted') doNotifyAccepted(id);
-  else if(a==='showDeclineFwdModal') showDeclineFwdModal(id);
+  else if(a==='showDeclineFwdModal') showDeclineFwdModal(id).catch(function(e){showAlert('เกิดข้อผิดพลาด: '+e.message,'er')});
   else if(a==='doDeclineFwd') doDeclineFwd(id).catch(function(e){_declineFwdBusy=false;console.error('doDeclineFwd error:',e)});
 });
 

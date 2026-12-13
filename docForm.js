@@ -3,10 +3,18 @@
 var _formDirty=false;
 /* โหมดแก้ไข "ฉบับร่าง" (รวมที่ดึงกลับมา) — เปิดการ์ดจัดการขั้นตอนให้แก้ลำดับ/ผู้ลงนามได้ */
 var _editDraftMode=false;
+/* แก้ไขเอกสารที่อยู่ในรอบแก้ไข (ถูกส่งคืน/ดึงกลับ — supabase/63_revision_resubmit.sql)
+   ฟอร์มนี้แก้ได้แค่ข้อมูล ไม่เปลี่ยนสถานะ ไม่รีเซ็ตขั้นตอนที่ลงนามแล้ว และไม่เปลี่ยนวันที่ของเลขที่ออกแล้ว
+   การส่งต่อทำผ่านหน้าต่าง "ส่งฉบับแก้ไข" ในหน้ารายละเอียด (ที่ผู้จัดทำเลือกว่าจะให้ลงนามใหม่หรือไม่) */
+var _revEdit=null;
+function _wfSig(steps){
+  return JSON.stringify((steps||[]).map(function(s){return [s.step_name||'',s.assigned_to||'',s.role_required||'']}));
+}
 
 async function vForm(editId){
   _saveBusy=false; // reset ทุกครั้งที่ render form ใหม่
   _editDraftMode=false;
+  _revEdit=null;
   var doc={title:'',doc_type:'outgoing',urgency:'normal',description:'',doc_date:new Date().toISOString().slice(0,10),due_date:''};
   FS=[{step_name:'ผู้จัดทำ',role_required:'ROLE-CRT',assigned_to:CU.id,deadline_days:1}];
   FF=[]; FDI=editId||null; PF=[];
@@ -21,6 +29,8 @@ async function vForm(editId){
     if(_editDraftMode){
       FS=FS.map(function(s,idx){return idx===0?s:Object.assign({},s,{locked:true})});
     }
+    var _ri=revisionReady(rs[0][0])?revisionInfo(doc,rs[1]):null;
+    if(_ri) _revEdit={status:doc.status,docDate:doc.doc_date||null,issued:_ri.issued,sig:_wfSig(FS),canResume:_ri.canResume};
   }
   FU=await dg('user_directory','?is_active=eq.true&approval_status=eq.approved&order=full_name');
   // GNK-PRE auto-add จัดการใน selectDocType() ตามประเภทเอกสาร
@@ -40,6 +50,13 @@ async function vForm(editId){
     '</div>',
     '<div id="fal"></div>'
   ];
+  if(_revEdit){
+    html.push('<div class="al al-wa" style="margin-bottom:14px"><span class="al-icon">'+svg('undo',13)+'</span><span>'+
+      '<strong>เอกสารอยู่ระหว่างแก้ไข</strong> — หน้านี้แก้ข้อมูลเอกสาร'+(_revEdit.issued?' (เลขที่และวันที่หนังสือเดิมคงไว้)':'')+
+      ' · ไฟล์ฉบับแก้ไขให้อัปโหลดที่หน้าเอกสาร ปุ่ม <strong>“อัปโหลดฉบับแก้ไข”</strong> ระบบจึงจะใช้ไฟล์นั้นลงนาม/ประทับเลขต่อ'+
+      (_editDraftMode&&_revEdit.canResume?' · <strong>ถ้าเปลี่ยนผู้ลงนามหรือลำดับ ทุกคนต้องลงนามใหม่</strong>':'')+
+      '</span></div>');
+  }
 
   // ── Step 1: เลือกประเภทเอกสาร — Dropdown ──
   // สิทธิ์เข้าถึงแต่ละประเภทกำหนดผ่าน CAN.ci/CAN.co (ตั้งค่าระบบ → สิทธิ์การใช้งาน) — ค่าเริ่มต้นเปิดให้ทุก role
@@ -99,8 +116,8 @@ html.push('<div id="fflist" class="upl-list">'+buildFileList(FF, editId||'')+'</
 html.push('</div>');
   // Action buttons
   html.push('<div class="flex gap-2.5 justify-end mt-1">');
-  html.push('<button class="btn btn-soft" data-action="saveDraft">'+svg('save',14)+' บันทึกร่าง</button>');
-  html.push('<button class="btn btn-primary" id="fsub" data-action="saveSend">'+svg('sign',14)+' ส่งเข้าขั้นตอนอนุมัติ</button>');
+  html.push('<button class="btn btn-soft" data-action="saveDraft">'+svg('save',14)+(_revEdit?' บันทึกการแก้ไข':' บันทึกร่าง')+'</button>');
+  html.push('<button class="btn btn-primary" id="fsub" data-action="saveSend">'+(_revEdit?svg('up',14)+' บันทึกแล้วส่งฉบับแก้ไข':svg('sign',14)+' ส่งเข้าขั้นตอนอนุมัติ')+'</button>');
   html.push('</div></div>'); // close left col
 
   // Right col
@@ -387,7 +404,7 @@ function selectDocType(type){
       if(_notifCard) _notifCard.style.display='';
       if(_outInfoCard) _outInfoCard.style.display='none';
       if(_finalCard) _finalCard.style.display='';
-      if(fsub) fsub.innerHTML=svg('sign',14)+' ส่งเข้าขั้นตอนอนุมัติ';
+      if(fsub) fsub.innerHTML=_revEdit?svg('up',14)+' บันทึกแล้วส่งฉบับแก้ไข':svg('sign',14)+' ส่งเข้าขั้นตอนอนุมัติ';
     }
     var ww=$e('wfwrap'); if(ww) ww.innerHTML=rWfPeople();
     _populateProjectList(type==='incoming'?'':undefined);
@@ -780,7 +797,25 @@ async function saveDoc(status){
       catch(e){console.warn('บันทึกเลขรับไม่สำเร็จ (ยังไม่ได้รัน 43_incoming_receive_no_and_ack.sql?):',e)}
     };
     var body={title:title,doc_type:gv('ftype'),urgency:gv('furg'),description:(_dtype==='incoming'?_projName:gv('fdsc')),doc_date:gv('fdate')||new Date().toISOString().slice(0,10),due_date:eventDate,from_department:_dtype==='incoming'?_outClub:fromdept,addressed_to:addrto,subject_line:_dtype==='incoming'?_outLt:(subj||title),final_recipient_id:finalRec,final_recipient_note:finalNote,project_name:_projName||null,status:status,notify_step:_ns?_ns.checked:true,notify_overdue:_no?_no.checked:true};
-    if(FDI){
+    if(FDI&&_revEdit){
+  // รอบแก้ไข — คงสถานะ (rejected/draft) และวันที่ของเลขที่ออกแล้ว; ไม่แตะขั้นตอนที่ลงนามแล้วถ้าไม่ได้เปลี่ยนผู้ลงนาม
+  body.status=_revEdit.status;
+  if(_revEdit.issued&&_revEdit.docDate) body.doc_date=_revEdit.docDate;
+  await dpa('documents',FDI,Object.assign({},body,{total_steps:FS.length,updated_at:new Date().toISOString()}));
+  await _saveRecvNo(FDI);
+  var _stepsChanged=_editDraftSteps&&_wfSig(FS)!==_revEdit.sig;
+  if(_stepsChanged){
+    await _rebuildDraftSteps(FDI,'draft');   // ลำดับ/ผู้ลงนามเปลี่ยน → ลายเซ็นเดิมไม่ตรงกับขั้นตอนใหม่ ต้องลงนามใหม่ทั้งหมด
+    await dpa('documents',FDI,{current_step:1});
+  }
+  await dp('document_history',{document_id:FDI,action:'แก้ไขเอกสาร',performed_by:CU.id,note:_stepsChanged?'ปรับลำดับ/ผู้ลงนามระหว่างแก้ไข — ต้องลงนามใหม่ทั้งหมด':'แก้ไขข้อมูลเอกสารระหว่างรอบแก้ไข'});
+  _formDirty=false;
+  var _fid=FDI, _send=status==='pending';
+  a.innerHTML=alrtH('ok','บันทึกการแก้ไขแล้ว'+(_send?' — เลือกวิธีส่งฉบับแก้ไขต่อ':''));
+  setTimeout(function(){
+    nav('det',_fid).then(function(){if(_send) showResubmitModal(_fid).catch(function(e){showAlert('เปิดหน้าต่างส่งฉบับแก้ไขไม่สำเร็จ: '+e.message,'er')})}).catch(function(){});
+  },700);
+    } else if(FDI){
   await dpa('documents',FDI,Object.assign({},body,{total_steps:FS.length,updated_at:new Date().toISOString()}));
   await _saveRecvNo(FDI);
   if(_editDraftSteps){

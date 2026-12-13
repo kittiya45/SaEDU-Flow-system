@@ -24,8 +24,11 @@ function _shouldSendLineForTurn(recipUser, nextStep, action, doc, newStatus){
   return !!(nextStep&&nextStep.assigned_to&&recipUser.id===nextStep.assigned_to);
 }
 
-/* ── EMAIL NOTIFICATION (ส่งจริงผ่าน Supabase Edge Function + Resend) ── */
-async function sendNotifEmail(docId, action, newStatus, note){
+/* ── EMAIL NOTIFICATION (ส่งจริงผ่าน Supabase Edge Function + Resend) ──
+   opts.revised = ส่งฉบับแก้ไขหลังถูกส่งคืน/ดึงกลับ — หัวเรื่อง แถบ และการ์ด LINE บอกว่าเป็น "ฉบับแก้ไข"
+   และแสดง note เป็น "สิ่งที่แก้ไข" (ใช้ action 'resubmit' ร่วมกับการส่งฉบับร่างครั้งแรกจากฟอร์ม จึงแยกด้วย flag) */
+async function sendNotifEmail(docId, action, newStatus, note, opts){
+  var _rev=!!(opts&&opts.revised);
   var doc=(await dg('documents','?id=eq.'+docId))[0]; if(!doc)return;
   if(action==='overdue'&&doc.notify_overdue===false) return;
   if(action!=='overdue'&&doc.notify_step===false) return;
@@ -125,7 +128,7 @@ async function sendNotifEmail(docId, action, newStatus, note){
   /* อีเมลที่ "ต้องทำ" (ถึงคิวลงนาม) ต้องเด่นกว่าอีเมลที่ "แค่บอก" — เดิมกลับกัน: อีเมลถึงคิวไม่มีคำนำหน้าเลย
      ส่วนอีเมลเพื่อทราบมีไอคอน 🔢/✕/↩ ทุกฉบับ อาจารย์จึงมองข้ามฉบับที่ต้องเซ็นในกล่องจดหมายที่หัวข้อเหมือนกันหมด */
   var _turnSubj=(action==='approve'||action==='create'||action==='resubmit')&&nextStep&&nextStep.assigned_to;
-  var _baseSubj=(SETT.email_prefix||'[กนค.]')+' '+(newStatus==='completed'?'เสร็จสิ้น: ':newStatus==='numbering'?'🔢 รอออกเลขหนังสือ: ':action==='reject'?'↩ ส่งคืนแก้ไข: ':_turnSubj?'✍️ รอท่านลงนาม: ':action==='create'?'📋 เอกสารใหม่รอดำเนินการ: ':action==='overdue'?'⚠️ เลยกำหนด: ':'')+subj;
+  var _baseSubj=(SETT.email_prefix||'[กนค.]')+' '+(newStatus==='completed'?'เสร็จสิ้น: ':newStatus==='numbering'?'🔢 รอออกเลขหนังสือ: ':action==='reject'?'↩ ส่งคืนแก้ไข: ':_turnSubj?(_rev?'✍️ รอท่านลงนาม (ฉบับแก้ไข): ':'✍️ รอท่านลงนาม: '):action==='create'?'📋 เอกสารใหม่รอดำเนินการ: ':action==='overdue'?'⚠️ เลยกำหนด: ':'')+subj;
   var emailSubj=_baseSubj+(_etmpl.subject_suffix?' '+_etmpl.subject_suffix:'');
   var sentEmails=[];
 
@@ -155,7 +158,8 @@ async function sendNotifEmail(docId, action, newStatus, note){
       signedFileUrl: signedFileUrl,
       extraNote: _etmpl.extra_note||'',
       autoApprove: _autoQ,
-      slaDays: SETT.sla_cascade_days||3
+      slaDays: SETT.sla_cascade_days||3,
+      revised: _rev
     });
 
     // ── ส่งอีเมลจริงผ่าน Edge Function (เฉพาะผู้รับที่มีอีเมลจริง) ──
@@ -192,11 +196,12 @@ async function sendNotifEmail(docId, action, newStatus, note){
         var _lineO={
           recipName:recip.user.full_name, action:action, newStatus:newStatus,
           subj:subj, deadlineStr:deadlineStr, nextStep:nextStep, urgency:doc.urgency,
-          note:note, autoApprove:_autoQ, slaDays:SETT.sla_cascade_days||3, sentAt:sentAt
+          note:note, autoApprove:_autoQ, slaDays:SETT.sla_cascade_days||3, sentAt:sentAt,
+          revised:_rev
         };
         var lineText=buildLineText(_lineO);
         var lineFlex=null;
-        try{lineFlex=buildLineFlex(Object.assign({steps:lineSteps},_lineO))}catch(fe){console.warn('LINE flex build failed:',fe)}
+        try{lineFlex=buildLineFlex(Object.assign({steps:lineSteps},_lineO,_rev?{headText:'✍️ ฉบับแก้ไข — ถึงคิวท่านลงนาม'}:{}))}catch(fe){console.warn('LINE flex build failed:',fe)}
         await sendLineWithLog(docId,recip.user.id,recip.email,emailSubj,lineText,action||'email',lineFlex);
       }catch(e){console.warn('LINE notify error:',e)}
     }
@@ -208,6 +213,41 @@ async function sendNotifEmail(docId, action, newStatus, note){
      หลังออกเลข (_notifyStaffPoolForward ใน docNum.js) · send-line ก็ปฏิเสธ group:true แล้วเช่นกัน */
 
   if(sentEmails.length) showEmailToast(sentEmails,emailSubj);
+}
+
+/* ── แจ้งกลับผู้ส่งคืนว่าผู้จัดทำแก้ไขและส่งฉบับแก้ไขแล้ว (2026-12) ──
+   ผู้ดูแลระบบขอให้แจ้งเสมอ จึงไม่ผูกกับ notify_fyi · ส่งอีเมลอย่างเดียว เพราะยังไม่ใช่คิวของผู้รับ
+   (LINE ส่งเฉพาะถึงคิว — ดู _shouldSendLineForTurn) · ถ้าเอกสารกลับไปถึงคิวผู้ส่งคืนเอง ผู้เรียก
+   ไม่เรียกฟังก์ชันนี้ เพราะ sendNotifEmail(...,{revised:true}) แจ้งถึงคิวพร้อมสิ่งที่แก้ไขไปแล้ว
+   o = {note: สิ่งที่แก้ไข, nextText: เอกสารไปต่อที่ไหน, status} */
+async function sendRevisedNotice(docId, recipientId, o){
+  o=o||{};
+  if(!recipientId||(CU&&recipientId===CU.id)) return false;
+  var doc=(await dg('documents','?id=eq.'+safeId(docId)))[0]; if(!doc) return false;
+  if(doc.notify_step===false) return false;
+  var u=(await dg('user_directory','?id=eq.'+safeId(recipientId)+'&select=id,full_name,email,contact_email'))[0];
+  if(!u) return false;
+  var em=u.contact_email||u.email||'';
+  if(!(em&&em.includes('@')&&!em.includes('@gnk.student'))) return false;
+  var subj=(doc.subject_line&&doc.subject_line.length<3&&/^[1-9]$/.test(doc.subject_line.trim()))?doc.title:(doc.subject_line||doc.title);
+  var emailSubj=(SETT.email_prefix||'[กนค.]')+' 📝 ผู้จัดทำแก้ไขแล้ว: '+subj;
+  var html=buildEmailHtml({
+    // newStatus ว่างโดยตั้งใจ — แถบ numbering/completed ใน buildEmailHtml มาก่อน 'revised' และเป็นข้อความถึงคนอื่น
+    recipName:u.full_name, action:'revised', newStatus:'', subj:subj,
+    addrTo:doc.addressed_to||'', fromDept:doc.from_department||'กนค.',
+    note:o.note||'', nextText:o.nextText||'', urgency:doc.urgency
+  });
+  var status='failed';
+  try{
+    var resp=await sendEmailEdge({to:em,subject:emailSubj,html:html,documentId:docId,recipientUserId:u.id});
+    status=resp.ok?'sent':'failed';
+    if(resp.ok&&typeof showEmailToast==='function') showEmailToast(em,emailSubj);
+  }catch(e){console.warn('Revised notice send failed:',e)}
+  try{
+    await logNotifRow({document_id:docId,recipient_id:u.id,recipient_email:em,subject:emailSubj,body:html,
+      notification_type:'revised',status:status,sent_at:new Date().toISOString()});
+  }catch(e){}
+  return status==='sent';
 }
 
 /* ── อีเมลแจ้งเพื่อทราบ (ไม่ต้อง action) ไปยังผู้ที่อนุมัติ/ลงนามไปแล้วก่อนหน้า step ที่ตีกลับ ── */
@@ -269,6 +309,10 @@ function buildEmailHtml(o){
     bannerBg='#FFF3E0'; bannerIcon='↩'; actionLabel='<span style="color:#E65100;font-weight:700">เอกสารที่ท่านเคยอนุมัติถูกส่งคืนแก้ไขแล้ว (เพื่อทราบ)</span>';
   } else if(o.action==='overdue'){
     bannerBg='#FFEBEE'; bannerIcon='⚠️'; actionLabel='<span style="color:#C62828;font-weight:700">เอกสารเลยกำหนดส่งแล้ว กรุณาดำเนินการโดยด่วน</span>';
+  } else if(o.action==='revised'){
+    bannerBg='#E8F5E9'; bannerIcon='📝'; actionLabel='<span style="color:#2E7D32;font-weight:700">ผู้จัดทำแก้ไขเอกสารที่ท่านส่งคืน และส่งฉบับแก้ไขเข้าระบบแล้ว</span>';
+  } else if(o.revised){
+    bannerBg='#E3F2FD'; bannerIcon='✍️'; actionLabel='<span style="color:#1565C0;font-weight:700">ฉบับแก้ไข — ผู้จัดทำแก้ไขตามที่ส่งคืนแล้ว ถึงคิวของท่าน กรุณาตรวจสอบและลงนามในระบบ</span>';
   } else {
     bannerBg='#E3F2FD'; bannerIcon='✍️'; actionLabel='<span style="color:#1565C0;font-weight:700">ถึงคิวของท่านแล้ว — กรุณาตรวจสอบและลงนามในระบบ</span>';
   }
@@ -280,6 +324,8 @@ function buildEmailHtml(o){
   if(o.deadlineStr) rows+='<tr><td style="color:#888;padding:5px 0;font-size:13px">วันกำหนดส่ง</td><td style="font-weight:700;color:#E84300;font-size:13px">'+esc(o.deadlineStr)+'</td></tr>';
   if(o.nextStep&&o.action!=='reject'&&o.newStatus!=='completed') rows+='<tr><td style="color:#888;padding:5px 0;font-size:13px">ขั้นตอนที่รอ</td><td style="font-size:13px">'+esc(o.nextStep.step_name||'')+'</td></tr>';
   if(o.action==='reject'&&o.note) rows+='<tr><td style="color:#888;padding:5px 0;vertical-align:top;font-size:13px">ส่วนที่ต้องแก้ไข</td><td style="color:#E65100;font-size:13px">'+esc(o.note)+'</td></tr>';
+  if((o.action==='revised'||o.revised)&&o.note) rows+='<tr><td style="color:#888;padding:5px 0;vertical-align:top;font-size:13px">สิ่งที่แก้ไข</td><td style="color:#2E7D32;font-size:13px">'+esc(o.note)+'</td></tr>';
+  if(o.action==='revised'&&o.nextText) rows+='<tr><td style="color:#888;padding:5px 0;vertical-align:top;font-size:13px">ขั้นตอนต่อไป</td><td style="font-size:13px">'+esc(o.nextText)+'</td></tr>';
   if(o.action==='reject_fyi'){
     if(o.rejectedStepName) rows+='<tr><td style="color:#888;padding:5px 0;font-size:13px">ตีกลับจากขั้นตอน</td><td style="font-size:13px">'+esc(o.rejectedStepName)+'</td></tr>';
     if(o.note) rows+='<tr><td style="color:#888;padding:5px 0;vertical-align:top;font-size:13px">ส่วนที่ต้องแก้ไข</td><td style="color:#E65100;font-size:13px">'+esc(o.note)+'</td></tr>';
@@ -295,6 +341,8 @@ function buildEmailHtml(o){
     footerMsg='<p style="font-size:13px;color:#E65100;margin:16px 0 0">กรุณาแก้ไขเอกสารและส่งกลับผ่านระบบ</p>';
   } else if(o.action==='reject_fyi'){
     footerMsg='<p style="font-size:13px;color:#E65100;margin:16px 0 0">เพื่อทราบเท่านั้น ไม่ต้องดำเนินการเพิ่มเติม — เอกสารอยู่ระหว่างผู้จัดทำแก้ไข</p>';
+  } else if(o.action==='revised'){
+    footerMsg='<p style="font-size:13px;color:#2E7D32;margin:16px 0 0">เพื่อทราบ — เมื่อเอกสารถึงคิวของท่าน ระบบจะแจ้งอีกครั้ง · เข้าสู่ระบบเพื่อดูฉบับแก้ไขได้ตลอด</p>';
   } else if(o.action==='overdue'){
     footerMsg='<p style="font-size:13px;color:#C62828;margin:16px 0 0;font-weight:700">⚠️ กรุณาเข้าสู่ระบบเพื่อดำเนินการโดยด่วน</p>';
     if(o.autoApprove) footerMsg+='<p style="font-size:12.5px;color:#92400E;margin:10px 0 0;background:#FFFBEB;border-left:3px solid #F59E0B;border-radius:0 6px 6px 0;padding:10px 14px;line-height:1.6">อีเมลนี้ส่งเพียงครั้งเดียว — หากไม่มีการดำเนินการภายใน <strong>'+(o.slaDays||3)+' วันทำการ</strong> ระบบจะอนุมัติ/รับเอกสารให้อัตโนมัติ และบันทึกไว้ในประวัติเอกสาร</p>';
@@ -631,6 +679,7 @@ function buildLineText(o){
   else if(o.action==='reject_fyi')   head='ℹ️ แจ้งเพื่อทราบ: เอกสารที่ท่านเคยอนุมัติถูกส่งคืนแก้ไข';
   else if(o.action==='overdue')      head='⚠️ เอกสารเลยกำหนด — กรุณาดำเนินการด่วน';
   // รายบุคคล (มี recipName) = ถึงคิวคนนั้น · เข้ากลุ่ม จนท. (ไม่มี recipName) = แจ้งว่ามีเอกสารเข้า/ถึงคิว จนท.
+  else if(o.recipName&&o.revised)    head='✍️ ฉบับแก้ไข — ถึงคิวท่านลงนาม กรุณาตรวจสอบและลงนามในระบบ';
   else if(o.recipName)               head='✍️ ถึงคิวท่านลงนาม — กรุณาตรวจสอบและลงนามในระบบ';
   else if(o.action==='approve')      head='📋 เอกสารถึงคิวเจ้าหน้าที่แล้ว';
   else                               head='📋 มีเอกสารใหม่เข้าระบบ';
@@ -644,6 +693,7 @@ function buildLineText(o){
   if(o.nextStep&&o.action!=='reject'&&o.newStatus!=='completed'&&o.nextStep.step_name) lines.push('ขั้นตอนที่รอ: '+o.nextStep.step_name);
   if(o.rejectedStepName) lines.push('ตีกลับจากขั้นตอน: '+o.rejectedStepName);
   if((o.action==='reject'||o.action==='reject_fyi')&&o.note) lines.push('ส่วนที่ต้องแก้ไข: '+o.note);
+  if(o.revised&&o.note) lines.push('สิ่งที่แก้ไข: '+o.note);
   if(o.action==='overdue'&&o.autoApprove) lines.push('⏳ หากไม่ดำเนินการภายใน '+(o.slaDays||3)+' วันทำการ ระบบจะอนุมัติ/รับเอกสารให้อัตโนมัติ');
   lines.push('');
   lines.push(SETT.app_url?'เข้าสู่ระบบ: '+SETT.app_url:'กรุณาเข้าสู่ระบบ SAEDU Flow เพื่อดำเนินการ');
@@ -747,6 +797,7 @@ function buildLineFlex(o){
   (o.rows||[]).forEach(function(r){body.push(row(r[0],r[1],r[2],r[3]))});
   if(o.rejectedStepName) body.push(row('ตีกลับจาก',o.rejectedStepName,'#C77A1A'));
   if((o.action==='reject'||o.action==='reject_fyi')&&o.note) body.push(row('ต้องแก้ไข',o.note,'#C77A1A'));
+  if(o.revised&&o.note) body.push(row('สิ่งที่แก้ไข',o.note,'#15803D'));
   var steps=o.steps||[];
   if(steps.length){
     var done=steps.filter(function(s){return s.st==='done'}).length;

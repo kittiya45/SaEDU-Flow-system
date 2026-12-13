@@ -10,7 +10,10 @@
   --sh-hover:0 4px 12px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);
   --sh-card:0 1px 3px rgba(0,0,0,.05),0 8px 24px rgba(0,0,0,.07)
 }
-*{box-sizing:border-box;margin:0;padding:0}
+/* รีเซ็ต margin/padding อยู่ใน @layer base — ถ้าเขียนนอก layer จะชนะ utility ของ Tailwind v4 ทุกตัว (mb-*, px-*, py-* ไม่ทำงานเลย)
+   ซึ่งเป็นอยู่ตั้งแต่ย้ายจาก Tailwind CDN มาเป็น build (2026-06-21) */
+*{box-sizing:border-box}
+@layer base{*{margin:0;padding:0}}
 html,body{height:100%;font-family:'Noto Sans Thai',system-ui,sans-serif;font-size:15px;line-height:1.7;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font-family:'Noto Sans Thai',system-ui,sans-serif;font-size:14px}
 button{cursor:pointer}a{color:var(--orange);text-decoration:none}
@@ -169,6 +172,8 @@ textarea.fi{resize:vertical;min-height:80px}
 .btn-ghost:hover{background:var(--orange-light)}
 .btn-danger{background:#DC2626;color:#fff;border-color:transparent;box-shadow:0 2px 8px rgba(220,38,38,.25)}
 .btn-danger:hover{background:#B91C1C}
+.btn-danger-line{background:#fff;color:#B91C1C;border-color:#F1B4B4}
+.btn-danger-line:hover{background:#FEF2F2;border-color:#DC2626}
 .btn-success{background:#16A34A;color:#fff;border-color:transparent;box-shadow:0 2px 8px rgba(22,163,74,.25)}
 .btn-success:hover{background:#15803D}
 .btn-soft{background:#F5F3F0;color:var(--text-2);border-color:#E8E4DE}
@@ -382,6 +387,8 @@ textarea.fi{resize:vertical;min-height:80px}
   box-shadow:0 1px 3px rgba(0,0,0,.05);
   overflow:hidden;
 }
+/* .al กำหนด margin-bottom เองนอก layer จึงชนะ mb-* ของ Tailwind — ประกาศซ้ำตรงนี้ให้ mb-3/mb-4 บนกล่องแจ้งเตือนมีผลจริง */
+.al.mb-3{margin-bottom:12px}.al.mb-3\.5{margin-bottom:14px}.al.mb-4{margin-bottom:16px}
 .al::before{
   content:'';
   position:absolute;
@@ -417,6 +424,34 @@ textarea.fi{resize:vertical;min-height:80px}
 .al.text-xs,.al.al-sm{font-size:12px;padding:9px 12px 9px 14px;line-height:1.6}
 .al.text-xs .al-icon,.al.al-sm .al-icon{width:26px;height:26px;border-radius:8px}
 .al.text-xs>span:not(.al-icon):not(.sp),.al.text-xs>div,.al.al-sm>span:not(.al-icon):not(.sp),.al.al-sm>div{padding-top:3px}
+
+/* ── รอบแก้ไข: แผง "เอกสารถูกส่งกลับมาให้แก้ไข" (docDetail.js _rRevisionPanel) + หน้าต่างส่งฉบับแก้ไข ──
+   โทนกลางอุ่นตาม DESIGN.md — สีส้มเหลือไว้ที่ปุ่มหลัก "ส่งฉบับแก้ไข" ในแถบเครื่องมือเท่านั้น */
+.rev-note{margin-top:6px;padding:7px 11px;border-radius:9px;background:rgba(255,255,255,.65);border:1px solid rgba(0,0,0,.06);color:var(--text);font-size:12.5px;line-height:1.7}
+.rev-flag{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text-2)}
+.rev-flag svg,.rev-flag i{flex-shrink:0}
+.rev-steps{margin:10px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:10px}
+.rev-steps>li{padding-left:2px;line-height:1.7}
+.rev-steps>li::marker{font-weight:700;color:var(--text-2)}
+.rev-file{display:block;font-size:12px;color:var(--text-2);margin-top:2px}
+.rev-file .badge{margin-left:4px;vertical-align:1px}
+.rev-file-warn{color:#B45309;font-weight:600}
+.rev-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.rev-hint{margin-top:6px;font-size:11.5px;color:var(--text-3);line-height:1.7}
+.rev-hint strong{color:var(--text-2)}
+.rsb-from{padding:10px 12px;border-radius:11px;background:#F7F5F2;border:1px solid #EDE9E3;font-size:12.5px;color:var(--text-2);line-height:1.7;margin-bottom:10px}
+.rsb-from .rev-note{background:#fff}
+.rsb-opt{display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border:1.5px solid #E8E4DE;border-radius:12px;background:#FAFAF8;cursor:pointer;margin-bottom:8px;transition:border-color .15s,background .15s}
+.rsb-opt:hover{border-color:#D6CFC6}
+.rsb-opt:has(input:checked){border-color:var(--text-2);background:#fff}
+.rsb-opt input{margin-top:5px;flex-shrink:0;accent-color:#18120E}
+.rsb-opt-title{display:block;font-size:13.5px;font-weight:700;color:var(--text);line-height:1.6}
+.rsb-opt-desc{display:block;font-size:12px;color:var(--text-3);line-height:1.7;margin-top:1px}
+.rsb-opt-warn{display:flex;align-items:flex-start;gap:5px;margin-top:4px;color:#B45309;font-weight:600}
+.rsb-opt-warn svg,.rsb-opt-warn i{flex-shrink:0;margin-top:4px}
+.rsb-opt-off{opacity:.55;cursor:not-allowed}
+.rsb-opt-off:hover{border-color:#E8E4DE}
+.rej-restart-box{margin-top:12px;padding:10px 12px;border-radius:11px;background:#F7F5F2;border:1px solid #EDE9E3}
 .al-ok{background:#ECFDF5;border-color:#4ADE80;color:#14532D}
 .al-ok::before{background:#15803D}
 .al-ok .al-icon{background:#DCFCE7;color:#15803D}
@@ -456,7 +491,7 @@ textarea.fi{resize:vertical;min-height:80px}
 /* ── STAT CARDS — gradient สีสัน (เอกสารทั้งหมด / รอลงนาม / เสร็จ / งานรอฉัน) ── */
 .stat-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}
 .stat-cards.cols-3{grid-template-columns:repeat(3,1fr)}
-.stat-cards.fit-row{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.stat-cards.fit-row{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .stat-card-grad{
   border:none;border-radius:16px;padding:16px 18px;position:relative;overflow:hidden;
   transition:transform .18s cubic-bezier(.4,0,.2,1),box-shadow .18s;
@@ -482,7 +517,6 @@ textarea.fi{resize:vertical;min-height:80px}
 .list-row:hover{background:#FDFBF9}
 .list-row-title{font-size:13.5px;font-weight:600;line-height:1.5;color:var(--text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:5px}
 .list-row-meta{font-size:12px;color:var(--text-3);line-height:1.65}
-.proj-status-td .badge{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:148px;vertical-align:middle}
 
 /* ── CARDS ── */
 .card{
@@ -632,10 +666,12 @@ button.ptab{border:none;border-bottom:2px solid transparent;background:transpare
 .sig-act-modal{max-width:880px!important;width:95vw;max-height:90vh;display:flex;flex-direction:column;overflow:hidden}
 .sig-act-body{display:grid!important;grid-template-columns:280px 1fr;gap:18px;align-items:start;max-height:72vh;overflow:hidden;padding:0 24px!important;flex:unset}
 .sig-act-side{overflow-y:auto;max-height:72vh;padding-right:4px;padding-bottom:16px}
+/* จอแคบ: ซ้อนแนวตั้งด้วย flex ที่ห้ามหด — grid เดิมถูก modal (max-height 90vh) บีบแถวให้เตี้ยกว่าเนื้อหา
+   หน้า PDF จึงล้นลงไปทับแท็บ "วาดลายเซ็น/ใช้ที่บันทึกไว้" แตะแท็บแล้วกลายเป็นวางจุดลายเซ็นบนเอกสาร */
 @media(max-width:720px){
-  .sig-act-body{grid-template-columns:1fr!important;max-height:none;overflow-y:auto;padding:0 16px!important}
-  .sig-act-side{max-height:none;padding-right:0;order:2}
-  .sig-act-preview{order:1;min-height:240px}
+  .sig-act-body{display:flex!important;flex-direction:column;align-items:stretch;gap:14px;max-height:none;min-height:0;overflow-y:auto;padding:0 16px!important}
+  .sig-act-side{max-height:none;overflow:visible;padding-right:0;order:2;flex-shrink:0}
+  .sig-act-preview{order:1;min-height:240px;flex-shrink:0}
 }
 .sig-place-card{border:1px solid #E0DBD5;border-radius:12px;padding:12px 14px;background:#fff;margin-bottom:10px}
 .sig-place-card .fl{color:#4A4541;margin-bottom:8px}
@@ -934,6 +970,13 @@ button.ptab{border:none;border-bottom:2px solid transparent;background:transpare
 .recent-title{font-size:16px;font-weight:700;color:#18120E;line-height:1.5}
 .recent-sub{font-size:13px;color:#8c8279;line-height:1.6}
 .recent-list{display:flex;flex-direction:column}
+/* แถวที่ 6–10: กินเฉพาะความสูงที่เหลือ (flex-basis 0 + overflow:hidden จึงไม่ดันการ์ดให้สูงขึ้นเอง)
+   และใช้ column-wrap ให้แถวที่ไม่พอดีทั้งแถวตกไปคอลัมน์ถัดไปซึ่งถูกตัดทิ้ง — จึงไม่มีแถวโผล่มาครึ่งแถว
+   .recent-more-pad สูง 0 เป็นตัวแรกของคอลัมน์ ทำให้แม้แถวที่ 6 จะไม่พอดี ก็ยังตกไปคอลัมน์ที่ถูกซ่อนได้ */
+.recent-more{flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-flow:column wrap;align-content:flex-start}
+.recent-more>*{width:100%;flex-shrink:0}
+.recent-more>.recent-row{border-top:1px solid #F0ECE8}
+.recent-more-pad{height:0}
 .recent-cols,.recent-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto 18px;align-items:center;column-gap:16px;padding-left:24px;padding-right:24px}
 .recent-cols{display:none;padding-top:12px;padding-bottom:12px;border-bottom:1px solid #F0ECE8;font-size:13px;font-weight:500;color:#8c8279}
 .recent-row{padding-top:16px;padding-bottom:16px;cursor:pointer;transition:background .12s ease}
@@ -973,6 +1016,163 @@ button.ptab{border:none;border-bottom:2px solid transparent;background:transpare
   .recent-doc-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
   .recent-seg{display:none}
   .recent-date-m{display:inline;font-size:12.5px;color:#8c8279}
+}
+
+/* ── การ์ด "สรุปโครงการประจำปี" (หน้าภาพรวม, _buildProjSummary ใน homeViews.js) — ภาษาเดียวกับ .recent-* ──
+   จัดตามความกว้างของการ์ด (container query): กว้าง = 5 คอลัมน์พร้อมหัวคอลัมน์ · กลาง = สถานะ/วันที่ชิดขวาสองบรรทัด
+   · แคบ = ชื่อเต็มบรรทัด ความคืบหน้าใต้ชื่อ สถานะ+วันที่บรรทัดล่าง
+   แถบความคืบหน้าสีเขียวเดียว = ส่วนที่เสร็จสิ้น (เดิมส้มเมื่อยังไม่ครบ/เขียวเมื่อครบ — ส้มอ่านเป็น "ผิดปกติ" ทั้งที่แค่ยังทำไม่เสร็จ) */
+.proj-card{container-type:inline-size;background:#fff;border-radius:16px;border:1px solid rgba(0,0,0,.055);box-shadow:var(--sh-card);overflow:hidden}
+.proj-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding:18px 24px;border-bottom:1px solid #F0ECE8}
+.proj-head-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.proj-year{display:inline-flex;align-items:center;gap:2px}
+.proj-year>span{min-width:84px;text-align:center;font-size:14px;font-weight:600;color:#18120E;white-space:nowrap;font-variant-numeric:tabular-nums}
+.proj-bar{position:relative;height:6px;border-radius:99px;background:#EDE9E4;overflow:hidden}
+.proj-bar>i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:#22A35A}
+.proj-overall{display:flex;align-items:center;gap:16px;padding:14px 24px;background:#FAFAF8;border-bottom:1px solid #F0ECE8}
+.proj-overall-pct{font-size:20px;font-weight:700;color:#18120E;line-height:1.3;min-width:52px;font-variant-numeric:tabular-nums}
+.proj-overall .proj-bar{flex:1;height:8px}
+.proj-overall-txt{font-size:13px;color:#6b6560;white-space:nowrap}
+.proj-overall-txt b{font-weight:600;color:#18120E}
+.proj-cols,.proj-row{display:grid;grid-template-columns:24px minmax(0,1.7fr) minmax(170px,1fr) minmax(190px,.9fr) minmax(90px,.45fr);align-items:center;column-gap:20px;padding-left:24px;padding-right:24px}
+.proj-cols{padding-top:12px;padding-bottom:12px;border-bottom:1px solid #F0ECE8;font-size:13px;font-weight:500;color:#8c8279}
+.proj-row{padding-top:15px;padding-bottom:15px}
+.proj-row+.proj-row{border-top:1px solid #F0ECE8}
+.proj-idx{font-size:13px;color:#b5ada7;font-variant-numeric:tabular-nums}
+.proj-name{font-size:15px;font-weight:600;color:#18120E;line-height:1.5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.proj-prog{display:flex;align-items:center;gap:12px;min-width:0}
+.proj-prog .proj-bar{flex:1;max-width:120px}
+.proj-cnt{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#8c8279;white-space:nowrap;font-variant-numeric:tabular-nums}
+.proj-cnt b{font-weight:600;color:#18120E}
+.proj-row.is-done .proj-cnt,.proj-row.is-done .proj-cnt b{color:#15803D}
+.proj-status{min-width:0}
+.proj-status .badge{font-size:12px;padding:4px 11px;max-width:100%;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.proj-date{font-size:13.5px;color:#6b6560;white-space:nowrap;font-variant-numeric:tabular-nums}
+.proj-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px 16px;border:none;border-top:1px solid #F0ECE8;background:#fff;
+  font:inherit;font-size:13px;font-weight:600;color:#6b6560;cursor:pointer;transition:background .12s ease,color .12s ease}
+.proj-more:hover{background:#FAFAF8;color:#18120E}
+.proj-more:focus-visible{outline:2px solid #E83A00;outline-offset:-2px}
+@container (max-width:819px){
+  .proj-cols{display:none}
+  .proj-row{grid-template-columns:24px minmax(0,1fr) auto;row-gap:6px;align-items:start}
+  .proj-idx{grid-column:1;grid-row:1;line-height:1.7}
+  .proj-name{grid-column:2;grid-row:1}
+  .proj-prog{grid-column:2;grid-row:2}
+  .proj-status{grid-column:3;grid-row:1;justify-self:end}
+  .proj-date{grid-column:3;grid-row:2;justify-self:end;align-self:center;font-size:12.5px;color:#8c8279}
+}
+@container (max-width:519px){
+  .proj-head,.proj-overall{padding-left:16px;padding-right:16px}
+  .proj-overall{flex-wrap:wrap;row-gap:6px}
+  .proj-overall .proj-bar{flex-basis:100%;order:3}
+  .proj-row{grid-template-columns:minmax(0,1fr) auto;padding:13px 16px}
+  .proj-idx{display:none}
+  .proj-name{grid-column:1 / -1;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .proj-prog{grid-column:1 / -1;grid-row:2}
+  .proj-status{grid-column:1;grid-row:3;justify-self:start}
+  .proj-date{grid-column:2;grid-row:3}
+}
+
+/* ── หน้าต่าง "ไฟล์ลงนามอยู่ในคลัง" (stats.js _showArchivedPdfModal) — ปุ่มเปิดโฟลเดอร์ของปี + รายการเปิดทีละไฟล์ ── */
+.arc-modal{max-width:520px;width:94vw;display:flex;flex-direction:column;max-height:88vh}
+.arc-body{padding:26px 24px 8px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.arc-head{text-align:center;margin-bottom:16px}
+.arc-ico{width:52px;height:52px;border-radius:14px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;background:#F5F3F0;color:#6b6560}
+.arc-ico.is-ok{background:#ECFDF5;color:#16A34A}
+.arc-title{font-size:16px;font-weight:700;color:#18120E;line-height:1.5;margin-bottom:6px}
+.arc-msg{font-size:13.5px;color:#6b6560;line-height:1.7}
+.arc-note{margin-top:6px;font-size:12.5px;color:#B45309;line-height:1.7}
+.arc-folder{display:flex;width:100%;justify-content:center;gap:8px;text-decoration:none}
+.arc-hint{margin-top:8px;font-size:12.5px;color:#8c8279;text-align:center;line-height:1.6}
+.arc-list-head{margin:18px 0 6px;font-size:12.5px;font-weight:600;color:#8c8279}
+.arc-list{flex:1;min-height:0;max-height:300px;overflow-y:auto;border:1px solid #F0ECE8;border-radius:12px;padding:4px 0}
+.arc-proj{padding:10px 14px 4px;font-size:12.5px;font-weight:700;color:#18120E}
+.arc-proj span{font-weight:500;color:#a89e99}
+.arc-item{display:flex;align-items:center;gap:12px;padding:8px 14px;color:inherit;text-decoration:none;transition:background .12s ease}
+.arc-item:hover{background:#FAFAF8}
+.arc-item:focus-visible{outline:2px solid #E83A00;outline-offset:-2px}
+.arc-item-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.arc-item-title{font-size:13px;color:#18120E;line-height:1.5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.arc-item-no{font-family:'IBM Plex Mono','Noto Sans Thai',monospace;font-size:11.5px;color:#8c8279}
+.arc-item-open{flex-shrink:0;display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:#C03200}
+
+/* ── ปฏิทินกิจกรรม (หน้าภาพรวม, _buildCal ใน homeViews.js) ──
+   การ์ดสีส้มของแบรนด์ ไม่มีเงา + ตาราง 2 สัปดาห์ + แผงรายการสีขาว
+   (ผู้ใช้เลือกแบบนี้ 2026-12-12 — แรกเป็นการ์ดสีเข้มแถบสัปดาห์เดียว แล้วขอสีส้ม ไม่มีเงา และ 2 สัปดาห์)
+   ไล่สีจาก #E83A00 ลงไป #D43500 ไม่ไล่ไปทางส้มอ่อน เพื่อให้ตัวเลขสีขาวยังอ่านชัด (ส้มอ่อนลงความต่างของสีต่ำกว่า 4:1)
+   จุดใต้วันบนพื้นส้ม: ขาว = กำหนดส่งเอกสาร · เหลือง = กิจกรรม (ในแผงขาวยังเป็นส้ม/ทองตามเดิม)
+   วงกลมสีขาวเป็นชิ้นเดียว (.cal-wk-pill) เลื่อนด้วย transform จึงไหลไปหาวันใหม่แทนการกระโดด */
+#cal-widget{display:flex;flex-direction:column;min-width:0;animation:calRise .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes calRise{from{opacity:0;transform:translateY(10px)}}
+.cal-card{flex:1;display:flex;flex-direction:column;min-height:0;background:linear-gradient(160deg,#E83A00 0%,#D43500 100%);border-radius:26px;padding:20px 4px 4px;-webkit-user-select:none;user-select:none}
+.cal-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 16px 18px}
+.cal-hd-month{font-size:15.5px;font-weight:600;letter-spacing:-.015em;color:#fff;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-hd-nav{display:flex;align-items:center;gap:2px;flex-shrink:0}
+.cal-hd-btn{height:28px;min-width:28px;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:999px;background:transparent;
+  color:rgba(255,255,255,.82);font-size:12px;font-weight:600;line-height:1;cursor:pointer;transition:background .15s ease,color .15s ease}
+.cal-hd-btn:hover{background:rgba(255,255,255,.18);color:#fff}
+.cal-hd-btn:focus-visible{outline:2px solid rgba(255,255,255,.85);outline-offset:1px}
+.cal-hd-btn.is-today{padding:0 10px;margin-right:4px;background:rgba(255,255,255,.2);color:#fff}
+.cal-hd-btn.is-today:hover{background:rgba(255,255,255,.3)}
+.cal-wk{padding:0 10px 10px}
+.cal-wk-dow,.cal-wk-days{display:grid;grid-template-columns:repeat(7,1fr)}
+.cal-wk-dow>span{text-align:center;font-size:12px;font-weight:500;letter-spacing:-.01em;color:rgba(255,255,255,.88);line-height:1.4;margin-bottom:10px}
+/* แถวละ 48px (ปุ่ม 38 + จุด 10) ช่องไฟ 8 → ระยะแถว 56 = _CAL_ROW_PITCH ใน homeViews.js */
+.cal-wk-days{position:relative;row-gap:8px}
+.cal-wk-pill{position:absolute;left:0;top:0;width:calc(100% / 7);height:38px;display:flex;justify-content:center;pointer-events:none;
+  transition:transform .4s cubic-bezier(.34,1.28,.5,1)}
+.cal-wk-pill::before{content:'';width:38px;height:38px;border-radius:50%;background:#fff}
+.cal-wk-cell{display:flex;flex-direction:column;align-items:center;min-width:0;height:48px}
+.cal-wk-day{position:relative;z-index:1;width:38px;height:38px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;
+  font:inherit;font-size:13px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:#fff;cursor:pointer;transition:transform .15s ease,color .15s ease}
+.cal-wk-day:hover{transform:scale(1.05);color:#fff}
+.cal-wk-day:active{transform:scale(.92)}
+.cal-wk-day.is-today{font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.8)}
+.cal-wk-day.is-sel{color:#C03200;font-weight:700;box-shadow:none}
+/* ต้องอยู่หลัง .is-sel — วันที่เลือกคือปุ่มที่รับโฟกัส (roving tabindex) วงโฟกัสจึงต้องชนะ box-shadow:none ด้านบน */
+.cal-wk-day:focus-visible{outline:none;box-shadow:0 0 0 2px #DC3700,0 0 0 4px rgba(255,255,255,.9)}
+.cal-wk-dots{display:flex;align-items:center;justify-content:center;gap:3px;height:6px;margin-top:4px}
+.cal-wk-dot{width:4px;height:4px;border-radius:50%;transition:transform .16s cubic-bezier(.22,1,.36,1),opacity .16s ease}
+.cal-wk-dot.is-doc{background:#fff}
+.cal-wk-dot.is-evt{background:#FFD37A}
+.cal-wk-cell.is-sel .cal-wk-dot{transform:scale(0);opacity:0}
+/* แผงสีขาว: กินความสูงที่เหลือของการ์ด (การ์ดถูกยืดเท่าการ์ดเอกสารล่าสุด) ขั้นต่ำ 186px แล้วเลื่อนในแผงเอง */
+.cal-panel{position:relative;flex:1 1 0;min-height:186px;overflow-y:auto;overflow-x:hidden;border-radius:22px;background:#fff;scrollbar-width:none}
+.cal-panel::-webkit-scrollbar{display:none}
+.cal-panel-in{min-height:100%;display:flex;flex-direction:column}
+.cal-panel-in.is-from-r,.cal-wk-days.is-from-r{animation:calFromR .22s cubic-bezier(.22,1,.36,1)}
+.cal-panel-in.is-from-l,.cal-wk-days.is-from-l{animation:calFromL .22s cubic-bezier(.22,1,.36,1)}
+@keyframes calFromR{from{opacity:0;transform:translateX(14px);filter:blur(2px)}}
+@keyframes calFromL{from{opacity:0;transform:translateX(-14px);filter:blur(2px)}}
+.cal-ev-list{list-style:none;margin:0;padding:0 20px}
+.cal-ev-list>li+li{border-top:1px solid #F0ECE8}
+.cal-ev{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:18px 0;border:none;background:none;text-align:left;font:inherit;color:inherit}
+button.cal-ev{cursor:pointer;transition:transform .15s ease}
+button.cal-ev:hover{transform:translateX(2px)}
+button.cal-ev:active{transform:scale(.98)}
+button.cal-ev:focus-visible{outline:none;box-shadow:inset 0 0 0 2px rgba(24,18,14,.3);border-radius:10px}
+.cal-ev-main{display:block;min-width:0;flex:1}
+.cal-ev-title{display:block;font-size:15px;font-weight:600;letter-spacing:-.01em;color:#18120E;line-height:1.5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cal-ev-sub{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:12.5px;color:#8c8279;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-tdot{display:inline-block;width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.cal-tdot.is-doc{background:#E83A00}
+.cal-tdot.is-evt{background:#B8860B}
+.cal-ev-chev{flex-shrink:0;color:#C9C2BC;line-height:0;transition:transform .15s ease,color .15s ease}
+button.cal-ev:hover .cal-ev-chev{transform:translateX(2px);color:#6b6560}
+.cal-ev-del{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:none;background:none;border-radius:8px;color:#a89e99;cursor:pointer}
+.cal-ev-del:hover{background:#FEF2F2;color:#DC2626}
+.cal-ev-foot{margin-top:auto;padding:10px 20px 14px;border-top:1px solid #F0ECE8}
+.cal-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+.cal-empty-t{font-size:14px;font-weight:500;color:#6b6560;line-height:1.6}
+.cal-empty-s{margin-top:2px;font-size:12px;color:#a89e99;line-height:1.6}
+.cal-add{display:inline-flex;align-items:center;gap:4px;padding:4px 12px;border:none;border-radius:999px;background:#FFF5F0;color:#C03200;font:inherit;font-size:12.5px;font-weight:600;line-height:1.6;cursor:pointer;transition:background .15s ease}
+.cal-empty .cal-add{margin-top:12px}
+.cal-add:hover{background:#FFE8DC}
+.cal-add:focus-visible{outline:2px solid #E83A00;outline-offset:2px}
+@media(max-width:1100px){.cal-panel{flex:0 0 auto;max-height:340px}}
+@media(prefers-reduced-motion:reduce){
+  #cal-widget,.cal-panel-in,.cal-wk-days{animation:none!important}
+  .cal-wk-pill,.cal-wk-day,.cal-wk-dot,button.cal-ev,.cal-ev-chev{transition:none}
 }
 
 /* ── คิวงาน (vTodo: รอรับทราบ / รอออกเลข / รออัพเข้าระบบ / ขั้นตอนที่รอฉัน) — ภาษาเดียวกับ .recent-* ── */

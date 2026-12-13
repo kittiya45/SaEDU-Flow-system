@@ -63,6 +63,39 @@ _hb_put() {   # $1 key  $2 value  $3 label
 heartbeat_ok()   { _hb_put "ops_${1}_last_ok"   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "เวลาที่งาน $1 สำเร็จล่าสุด (เขียนอัตโนมัติจากเครื่องผู้ดูแล — ห้ามแก้เอง)"; }
 heartbeat_fail() { _hb_put "ops_${1}_last_fail" "$(date -u +%Y-%m-%dT%H:%M:%SZ)|${2:-ล้มเหลว}" "เวลาที่งาน $1 ล้มเหลวล่าสุด + สาเหตุ (เขียนอัตโนมัติ)"; }
 
+# ลบ heartbeat ของงานที่เลิกใช้แล้ว — ไม่ลบ หน้าเว็บจะเห็น last_ok ค้างแล้วเตือนว่า "ไม่ได้รันมา N วัน" ไปตลอด
+# (_rOpsWatch ข้ามงานที่ไม่เคยมี heartbeat) · $1 = เงื่อนไข PostgREST เช่น 'key=like.ops_mirror_*'
+heartbeat_clear() {
+  local code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -G \
+    -X DELETE "$SUPABASE_URL/rest/v1/app_settings" --data-urlencode "$1" ${2:+--data-urlencode "$2"} \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H "Prefer: return=minimal" 2>/dev/null || echo 000)"
+  case "$code" in 2*) return 0;; esac
+  log "heartbeat_clear $1 ไม่สำเร็จ (HTTP $code) — ไม่กระทบงานหลัก" 2>/dev/null || true
+  return 1
+}
+
+# ลิงก์โฟลเดอร์คลังรายปี — หน้าเว็บรู้แค่ลิงก์ "ไฟล์" (document_files.archive_url) ไม่รู้ ID ของ "โฟลเดอร์"
+# ปุ่ม "ดาวน์โหลดไฟล์ลงนาม (PDF รวม)" (stats.js _showArchivedPdfModal) ใช้เปิด SaEDU-Archive/<ปี> เมื่อไฟล์ย้ายไปคลังแล้ว
+# เขียน app_settings.ops_archive_folders = {"at":…,"root":url,"2569":url,…} · Google Drive เท่านั้น —
+# OneDrive ไม่มีลิงก์จาก ID ที่เปิดตามสิทธิ์ของโฟลเดอร์ (เหตุผลเดียวกับ makeLink ใน 47_archive_to_drive.mjs)
+heartbeat_archive_folders() {   # $1 = remote · $2 = โฟลเดอร์บนสุด (ค่าเริ่มต้น SaEDU-Archive)
+  local remote="$1" root="${2:-SaEDU-Archive}" typ years top val
+  typ="$(rclone listremotes --long 2>/dev/null | awk -v r="$remote:" '$1==r{print $2}')"
+  [ "$typ" = "drive" ] || return 0
+  years="$(rclone lsjson --dirs-only "$remote:$root" 2>/dev/null)" || return 0
+  top="$(rclone lsjson --dirs-only "$remote:" 2>/dev/null)" || top='[]'
+  val="$(YEARS="$years" TOP="$top" ROOT="$root" node -e '
+    const u = id => "https://drive.google.com/drive/folders/" + id, o = { at: new Date().toISOString() };
+    const t = JSON.parse(process.env.TOP || "[]").find(d => d.IsDir && d.Name === process.env.ROOT);
+    if (t && t.ID) o.root = u(t.ID);
+    for (const d of JSON.parse(process.env.YEARS || "[]")) if (d.IsDir && d.ID && /^[0-9]{4}$/.test(d.Name)) o[d.Name] = u(d.ID);
+    process.stdout.write(JSON.stringify(o));' 2>/dev/null)" || return 0
+  [ -n "$val" ] || return 0
+  _hb_put "ops_archive_folders" "$val" "ลิงก์โฟลเดอร์คลังรายปีบน Google Drive (เขียนอัตโนมัติจากเครื่องผู้ดูแล — ห้ามแก้เอง)"
+}
+
 # พื้นที่บนคลาวด์ — หน้าเว็บอ่าน Google Drive/OneDrive เองไม่ได้ (ไม่มี token ของ rclone) จึงให้เครื่องนี้
 # รายงานผล `rclone about --json` ลง app_settings.ops_space_<remote> เป็น JSON สั้น ๆ ทุกรอบที่รัน
 # homeViews.js/sysAdmin.js อ่านจาก SETT ไปแสดงการ์ด "พื้นที่จัดเก็บ" + เตือนเมื่อเหลือไม่ถึง 1 GiB

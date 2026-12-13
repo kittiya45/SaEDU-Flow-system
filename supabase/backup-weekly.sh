@@ -26,7 +26,7 @@
 #
 # env (install-archive-launchd.sh ฝังลง plist ให้):
 #   BACKUP_RCLONE_REMOTE   remote ปลายทางหลัก (ค่าเริ่มต้น saedu)
-#   MIRROR_RCLONE_REMOTE   remote สำเนา (ค่าเริ่มต้น onedrive · ตั้งเป็น - เพื่อปิด · ไม่มี remote นั้น = ข้ามเงียบ ๆ)
+#   MIRROR_RCLONE_REMOTE   remote สำเนา (ค่าเริ่มต้น - = ปิด ตั้งแต่ 2026-11-17 · ตั้งเป็น onedrive เพื่อเปิดกลับ · ไม่มี remote นั้น = ข้ามเงียบ ๆ)
 #   BACKUP_KEEP            เก็บบนคลาวด์กี่ชุด (ค่าเริ่มต้น 4)
 #   BACKUP_LOCAL           โฟลเดอร์พักในเครื่อง (ค่าเริ่มต้น ./backup-local ข้าง ๆ สคริปต์)
 # ============================================================================
@@ -35,7 +35,7 @@ cd "$(dirname "$0")"
 HERE="$(pwd)"
 
 REMOTE="${BACKUP_RCLONE_REMOTE:-saedu}"
-MIRROR="${MIRROR_RCLONE_REMOTE:-onedrive}"
+MIRROR="${MIRROR_RCLONE_REMOTE:--}"   # ค่าเริ่มต้น = ปิดสำเนา (ตั้งแต่ 2026-11-17) · ตั้งเป็นชื่อ remote เพื่อเปิดกลับ
 KEEP="${BACKUP_KEEP:-4}"
 LOCAL="${BACKUP_LOCAL:-$HERE/backup-local}"
 LOG_DIR="$HOME/Library/Logs/saedu"
@@ -127,6 +127,12 @@ if [ "$MIRROR" != "-" ] && [ -n "$(remote_type "$MIRROR")" ]; then
   heartbeat_space "$MIRROR"
   FREE_M="$(rclone about "$MIRROR:" 2>/dev/null | awk '/^Free:/{print $2" "$3}')"
   [ -n "$FREE_M" ] && { log "พื้นที่เหลือบน $MIRROR: $FREE_M"; case "$FREE_M" in *KiB|*MiB|*" B") notify "⚠️ พื้นที่ $MIRROR เหลือแค่ $FREE_M";; esac; }
+elif [ "$MIRROR" = "-" ]; then
+  # ปิดสำเนาโดยตั้งใจ (2026-11-17: เก็บทุกอย่างที่ Google Drive ที่เดียว) — ล้าง heartbeat ของสำเนาและ
+  # ตัวเลขพื้นที่ของ remote อื่นออก ไม่งั้นหน้าเว็บจะเตือน "สำเนาไม่ได้รัน" และโชว์การ์ด OneDrive ค้างไว้
+  log "ปิดขั้นสำเนา (MIRROR_RCLONE_REMOTE=-) — ล้าง heartbeat ของสำเนา"
+  heartbeat_clear 'key=like.ops_mirror_*'
+  heartbeat_clear 'key=like.ops_space_*' "key=neq.ops_space_$REMOTE"
 else
   log "ไม่มี remote สำเนา ($MIRROR) — ข้ามขั้นสำเนา"
 fi

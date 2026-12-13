@@ -145,6 +145,7 @@ fi
 heartbeat_ok archive
 
 heartbeat_space "$REMOTE"
+heartbeat_archive_folders "$REMOTE" "$ROOT"   # ลิงก์โฟลเดอร์รายปี ให้ปุ่ม PDF รวมเปิดคลังได้
 FREE="$(rclone about "$REMOTE:" 2>/dev/null | awk '/^Free:/{print $2" "$3}')"
 if [ -n "$FREE" ]; then
   log "พื้นที่เหลือบนคลาวด์: $FREE"
